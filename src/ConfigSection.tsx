@@ -12,7 +12,8 @@ import ReactDOM from 'react-dom';
 import type { PluginConfigSectionProps } from './hs-plugin';
 import type { HAStateObject, HAArea, HAPluginConfig, HAView } from './types';
 import {
-  entityDomain, CONTROL_VIEWS, ENTITY_VIEWS, COMPACT_VIEWS, HISTORY_VIEWS, FULL_SCREEN_VIEWS, headerShown } from './types';
+  entityDomain, CONTROL_VIEWS, ENTITY_VIEWS, COMPACT_VIEWS, HISTORY_VIEWS, FULL_SCREEN_VIEWS,
+  NAME_VIEWS, headerShown } from './types';
 import {
   VIEW_ENTITIES, acceptsAnything, unusedEntityIds,
 } from './view-entities';
@@ -111,7 +112,7 @@ const CONTROLS_OFF_NOTE = 'Shows information only, touch does nothing.';
 function displaySettings(config: HAPluginConfig): Array<{
   key: 'showHeader' | 'showControls' | 'compactMode' | 'fastUpdates'
     | 'showHistory' | 'autoTones' | 'heroColumn' | 'showRowDividers'
-    | 'showStatusDots';
+    | 'showStatusDots' | 'showNames';
   label: string;
   /** Lower-case name for the collapsed summary, where the settings run
    *  together in one line and "Show header" would read as a sentence start. */
@@ -135,6 +136,16 @@ function displaySettings(config: HAPluginConfig): Array<{
       // Missing key = on for widgets, off for full-screen views; the same
       // rule normalizeConfig applies on the display.
       checked: headerShown(view, config.showHeader),
+    });
+  }
+  // Missing key = on, matching normalizeConfig's `!== false`.
+  if (NAME_VIEWS.has(view)) {
+    rows.push({
+      key: 'showNames' as const,
+      label: 'Show names',
+      short: 'names',
+      desc: 'Entity names beside the values.',
+      checked: config.showNames !== false,
     });
   }
   if (view === 'status-board') {

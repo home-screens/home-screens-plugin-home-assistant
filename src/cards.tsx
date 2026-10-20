@@ -84,16 +84,25 @@ export function CardShell({ state, compact, spanFull, onClick, pressProps, child
   );
 }
 
+/** Whether cards print the entity name in their header. EntityCard sets it
+ *  from the view's `showNames` so the sixteen domain cards need not each
+ *  carry the flag down to CardHeader. */
+const NameVisibility = React.createContext(true);
+
 function CardHeader({ state, color, look }: {
   state: HAStateObject; color?: string; look?: ResolvedLook;
 }) {
   const u = useScale();
   const t = useTheme();
+  const showName = React.useContext(NameVisibility);
   const accent = lookAccent(look, t);
+  const showIcon = look?.icon !== null;
+  // A header with neither icon nor name would still cost the card its gap.
+  if (!showIcon && !showName) return null;
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: u(8), color: accent ?? color ?? 'currentColor' }}>
-      {look?.icon !== null && <Icon name={look?.icon ?? iconFor(state)} size={u(18)} />}
-      <span
+      {showIcon && <Icon name={look?.icon ?? iconFor(state)} size={u(18)} />}
+      {showName && <span
         style={{
           fontSize: u(10),
           textTransform: 'uppercase',
@@ -105,7 +114,7 @@ function CardHeader({ state, color, look }: {
         }}
       >
         {friendlyName(state)}
-      </span>
+      </span>}
     </div>
   );
 }
@@ -614,9 +623,17 @@ interface EntityCardProps {
   /** Connection URL, for resolving root-relative `entity_picture` paths
    *  (person portraits) against the HA origin. */
   haUrl?: string;
+  /** Print the entity name in the card header. Missing = yes. */
+  showName?: boolean;
 }
 
-export function EntityCard({ state, compact, onCommand, onOpenDetail, history, look, haUrl }: EntityCardProps) {
+export function EntityCard({ showName, ...props }: EntityCardProps) {
+  const card = <DomainCard {...props} />;
+  if (showName !== false) return card;
+  return <NameVisibility.Provider value={false}>{card}</NameVisibility.Provider>;
+}
+
+function DomainCard({ state, compact, onCommand, onOpenDetail, history, look, haUrl }: Omit<EntityCardProps, 'showName'>) {
   const u = useScale();
   const t = useTheme();
   if (state.state === 'unavailable') {

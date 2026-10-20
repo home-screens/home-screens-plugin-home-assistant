@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   ALL_VIEWS, CONTROL_VIEWS, ENTITY_VIEWS, COMPACT_VIEWS, HISTORY_VIEWS,
-  FULL_SCREEN_VIEWS, headerShown,
+  NAME_VIEWS, FULL_SCREEN_VIEWS, headerShown,
 } from './types';
 import type { HAView } from './types';
 
@@ -19,24 +19,24 @@ import type { HAView } from './types';
  * comment on each set in types.ts, not by copying a neighbouring row.
  */
 const MATRIX: Record<HAView, {
-  controls: boolean; colors: boolean; compact: boolean; history: boolean;
+  controls: boolean; colors: boolean; compact: boolean; history: boolean; names: boolean;
 }> = {
-  //                controls  colors  compact  history
-  'entity-card':  { controls: true,  colors: true,  compact: false, history: true },
-  'entity-row':   { controls: true,  colors: true,  compact: false, history: false },
-  'card-grid':    { controls: true,  colors: true,  compact: true,  history: true },
-  'status-board': { controls: false, colors: true,  compact: false, history: false },
-  room:           { controls: true,  colors: true,  compact: false, history: true },
-  dashboard:      { controls: true,  colors: true,  compact: false, history: true },
-  climate:        { controls: true,  colors: false, compact: false, history: false },
-  media:          { controls: true,  colors: false, compact: false, history: false },
-  cameras:        { controls: false, colors: false, compact: false, history: false },
-  buttons:        { controls: true,  colors: false, compact: true,  history: false },
-  alerts:         { controls: false, colors: false, compact: true,  history: false },
-  batteries:      { controls: false, colors: false, compact: true,  history: false },
-  power:          { controls: false, colors: false, compact: false, history: false },
-  'energy-flow':  { controls: false, colors: false, compact: false, history: false },
-  timeline:       { controls: false, colors: false, compact: false, history: false },
+  //                controls  colors  compact  history  names
+  'entity-card':  { controls: true,  colors: true,  compact: false, history: true,  names: true },
+  'entity-row':   { controls: true,  colors: true,  compact: false, history: false, names: true },
+  'card-grid':    { controls: true,  colors: true,  compact: true,  history: true,  names: true },
+  'status-board': { controls: false, colors: true,  compact: false, history: false, names: true },
+  room:           { controls: true,  colors: true,  compact: false, history: true,  names: true },
+  dashboard:      { controls: true,  colors: true,  compact: false, history: true,  names: false },
+  climate:        { controls: true,  colors: false, compact: false, history: false, names: false },
+  media:          { controls: true,  colors: false, compact: false, history: false, names: false },
+  cameras:        { controls: false, colors: false, compact: false, history: false, names: false },
+  buttons:        { controls: true,  colors: false, compact: true,  history: false, names: false },
+  alerts:         { controls: false, colors: false, compact: true,  history: false, names: false },
+  batteries:      { controls: false, colors: false, compact: true,  history: false, names: false },
+  power:          { controls: false, colors: false, compact: false, history: false, names: false },
+  'energy-flow':  { controls: false, colors: false, compact: false, history: false, names: false },
+  timeline:       { controls: false, colors: false, compact: false, history: false, names: false },
 };
 
 describe('view capabilities', () => {
@@ -50,6 +50,7 @@ describe('view capabilities', () => {
     expect(ENTITY_VIEWS.has(view)).toBe(want.colors);
     expect(COMPACT_VIEWS.has(view)).toBe(want.compact);
     expect(HISTORY_VIEWS.has(view)).toBe(want.history);
+    expect(NAME_VIEWS.has(view)).toBe(want.names);
   });
 
   // Show header and Fast updates are the two that are not view-specific:
@@ -57,7 +58,7 @@ describe('view capabilities', () => {
   // poll is view-independent. Both are asserted here so the editor's two
   // remaining inline conditions are not the only record of that.
   it('leaves header and fast updates ungated by capability set', () => {
-    const sets = [CONTROL_VIEWS, ENTITY_VIEWS, COMPACT_VIEWS, HISTORY_VIEWS];
+    const sets = [CONTROL_VIEWS, ENTITY_VIEWS, COMPACT_VIEWS, HISTORY_VIEWS, NAME_VIEWS];
     expect(sets.some((s) => s.size === ALL_VIEWS.length)).toBe(false);
   });
 });

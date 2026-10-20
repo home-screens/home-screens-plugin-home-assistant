@@ -71,6 +71,7 @@ export function CardGridView({ states, config, onCommand, onOpenDetail, history,
     >
       {states.map((s) => (
         <EntityCard key={s.entity_id} state={s} compact={config.compactMode}
+          showName={config.showNames !== false}
           onCommand={onCommand} onOpenDetail={onOpenDetail}
           history={history?.[s.entity_id]} look={lookFor?.(s)} haUrl={config.haUrl} />
       ))}
@@ -147,6 +148,7 @@ export function StatusBoardView({ states, config, lookFor }: ViewProps) {
               <StatusRow key={s.entity_id} state={s}
                 divided={showDividers && (i > 0 || (!showHeadings && groupIndex > 0))}
                 showStatusDot={config.showStatusDots !== false}
+                showName={config.showNames !== false}
                 look={lookFor?.(s)} />
             ))}
           </div>
@@ -156,8 +158,9 @@ export function StatusBoardView({ states, config, lookFor }: ViewProps) {
   );
 }
 
-function StatusRow({ state, divided, showStatusDot, look }: {
+function StatusRow({ state, divided, showStatusDot, showName, look }: {
   state: HAStateObject;
+  showName: boolean;
   divided: boolean;
   showStatusDot: boolean;
   look?: ResolvedLook;
@@ -180,7 +183,7 @@ function StatusRow({ state, divided, showStatusDot, look }: {
         <Icon name={look?.icon ?? iconFor(state)} size={u(15)} style={{ color, flexShrink: 0 }} />
       )}
       <span style={{ fontSize: u(13), flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-        {friendlyName(state)}
+        {showName && friendlyName(state)}
       </span>
       <span style={{
         fontSize: u(13), fontVariantNumeric: 'tabular-nums',
@@ -235,6 +238,7 @@ export function RoomView({ states, config, areas, onCommand, onOpenDetail, histo
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: u(8) }}>
             {g.entities.map((s) => (
               <EntityCard key={s.entity_id} state={s} compact
+                showName={config.showNames !== false}
                 onCommand={onCommand} onOpenDetail={onOpenDetail}
                 history={history?.[s.entity_id]} look={lookFor?.(s)} haUrl={config.haUrl} />
             ))}
@@ -359,10 +363,12 @@ function HeroFrame({ children }: { children: React.ReactNode }) {
 
 /** The label + icon line above a hero number. */
 function HeroHeader({ icon, color, name }: {
-  icon: IconRef | null; color?: string; name: string;
+  /** Absent hides the name; the icon alone then heads the card. */
+  icon: IconRef | null; color?: string; name?: string;
 }) {
   const u = useScale();
   const t = useTheme();
+  if (icon === null && name === undefined) return null;
   return (
     <div style={{
       display: 'flex', alignItems: 'center', gap: u(10),
@@ -372,9 +378,9 @@ function HeroHeader({ icon, color, name }: {
       {icon !== null && (
         <Icon name={icon} size={u(20)} style={{ color: color ?? t.accent.orange.base, flexShrink: 0 }} />
       )}
-      <span style={{
+      {name !== undefined && <span style={{
         overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-      }}>{name}</span>
+      }}>{name}</span>}
     </div>
   );
 }
@@ -402,7 +408,7 @@ function HeroFooter({ children }: { children: React.ReactNode }) {
 // same gestures its card does: tap runs the entity's action, hold opens the
 // sheet, and a lock takes the guarded 1s hold with its sweep. Read-only
 // entities (sensors, weather, people) stay inert, as they do everywhere.
-export function EntityCardView({ states, lookFor, history, onCommand, onOpenDetail }: ViewProps) {
+export function EntityCardView({ states, config, lookFor, history, onCommand, onOpenDetail }: ViewProps) {
   const u = useScale();
   const t = useTheme();
   const s = states[0];
@@ -449,7 +455,7 @@ export function EntityCardView({ states, lookFor, history, onCommand, onOpenDeta
         }}
       >
         <HeroHeader icon={look?.icon === undefined ? iconFor(s) : look.icon}
-          color={accent} name={friendlyName(s)} />
+          color={accent} name={config.showNames !== false ? friendlyName(s) : undefined} />
         <HeroValue color={accent}>{look?.label ?? formatValue(s)}</HeroValue>
         <HeroFooter>
           <span>{relativeTime(s.last_changed)}</span>
@@ -591,7 +597,7 @@ function PowerStat({ label, value, dashed, color }: {
 // way. It has no room for a hint line — the whole view is one line — so what
 // it can do is only discoverable by pressing it, which is the trade the
 // shape itself makes.
-export function EntityRowView({ states, lookFor, onCommand, onOpenDetail }: ViewProps) {
+export function EntityRowView({ states, config, lookFor, onCommand, onOpenDetail }: ViewProps) {
   const u = useScale();
   const t = useTheme();
   const s = states[0];
@@ -634,7 +640,7 @@ export function EntityRowView({ states, lookFor, onCommand, onOpenDetail }: View
         }} />
       )}
       <span style={{ fontSize: u(14), flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-        {friendlyName(s)}
+        {config.showNames !== false && friendlyName(s)}
       </span>
       <span style={{
         fontSize: u(20), fontWeight: 600, letterSpacing: '-0.02em',

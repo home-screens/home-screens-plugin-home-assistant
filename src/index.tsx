@@ -70,7 +70,7 @@ export default function HomeAssistantPlugin({ config: rawConfig, style }: Plugin
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
       rawConfig.view, rawConfig.area,
-      rawConfig.refreshInterval, rawConfig.showHeader,
+      rawConfig.refreshInterval, rawConfig.showHeader, rawConfig.showNames,
       rawConfig.showRowDividers, rawConfig.showStatusDots, rawConfig.columns,
       rawConfig.showControls, rawConfig.compactMode, rawConfig.fastUpdates,
       rawConfig.showHistory, rawConfig.autoTones, rawConfig.heroColumn, settingsUrl, entitiesKey,
@@ -488,6 +488,7 @@ function normalizeConfig(raw: Record<string, unknown>): HAPluginConfig {
     // 1 h to match the upstream proxy's cacheTtl ceiling.
     refreshInterval: Math.max(5, Math.min(3600, rawRefresh)),
     showHeader: headerShown(view, raw.showHeader),
+    showNames: raw.showNames !== false,
     showRowDividers: raw.showRowDividers !== false,
     showStatusDots: raw.showStatusDots !== false,
     columns: Math.max(1, Math.min(4, rawColumns)),

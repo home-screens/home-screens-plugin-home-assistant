@@ -55,6 +55,8 @@ Either way:
 2. Paste the token. You should see `Connected — HA 2026.x · 247 entities`.
 3. In the module, pick a **View**, then browse and check off **Entities** (this only chooses what the widget shows — state sharing doesn't need it).
 
+Building a floor plan? Turn off **Show names** in the module's display settings and each card keeps just its icon and value, so the spot on the plan says which room it is. For a value with no card at all, put `{plugin:home-assistant:sensor.your_sensor}` in a Text module (see [Keys and values](#keys-and-values)).
+
 ### Sizing the widget
 
 Drag the module to the size you want, then use **Text size** in the module's style panel to set how big everything inside it draws. Cards, icons, spacing, and buttons all scale together off that one slider, so a widget on a 4K screen looks the same as one on a 1080p screen just bigger. The default is 14; on a 4K wall display 28–40 is usually about right.

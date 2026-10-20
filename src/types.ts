@@ -152,6 +152,15 @@ export const ENTITY_VIEWS: ReadonlySet<HAView> = new Set<HAView>([
   'card-grid', 'status-board', 'room', 'dashboard', 'entity-card', 'entity-row',
 ]);
 
+/** Views that print each entity's name next to its value, and so read
+ *  `showNames`: CardHeader in cards.tsx (card-grid and room), StatusRow,
+ *  EntityCardView and EntityRowView in views.tsx. Dashboard draws its own
+ *  room layout where a nameless tile has nothing to anchor it, so it is
+ *  deliberately absent. */
+export const NAME_VIEWS: ReadonlySet<HAView> = new Set<HAView>([
+  'card-grid', 'status-board', 'room', 'entity-card', 'entity-row',
+]);
+
 /** Views that pass `compact` down to what they draw. Room draws EntityCard
  *  too but never passes `compact`, so it is deliberately absent. */
 export const COMPACT_VIEWS: ReadonlySet<HAView> = new Set<HAView>([
@@ -260,6 +269,9 @@ export interface HAPluginConfig {
   area?: string | null;
   refreshInterval: number;
   showHeader: boolean;
+  /** Print each entity's name beside its value. Off leaves just the icon
+   *  and the value, for a floor plan where the position says which room. */
+  showNames: boolean;
   /** Status board: separate adjacent entity rows with a hairline. */
   showRowDividers: boolean;
   /** Status board: show the state-colored signal at the end of each row. */

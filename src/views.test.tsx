@@ -2,7 +2,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HAPluginConfig, HAStateObject } from './types';
-import { EntityCardView, StatusBoardView } from './views';
+import { CardGridView, EntityCardView, EntityRowView, StatusBoardView } from './views';
 import { DashboardView } from './DashboardView';
 
 const door: HAStateObject = {
@@ -101,9 +101,72 @@ describe('StatusBoardView', () => {
     expect(html).not.toContain('data-status-dot="true"');
     expect(html).toContain('border-top:1px solid');
   });
+
+  it('can hide entity names and keep the icon and value', () => {
+    expect(renderBoard(false)).toContain('Kitchen Door');
+    const html = renderBoard(false, false, { showNames: false });
+    expect(html).not.toContain('Kitchen Door');
+    expect(html).toContain('<svg');
+    expect(html).toContain('Open');
+  });
+});
+
+describe('CardGridView', () => {
+  // Cards print a relative time, which asks the host SDK for the home's time zone.
+  beforeEach(() => { vi.stubGlobal('window', { __HS_SDK__: {} }); });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('can hide entity names on every card', () => {
+    const render = (overrides: Partial<HAPluginConfig>) => renderToStaticMarkup(
+      <CardGridView states={[door, light]} config={{ columns: 2, ...overrides } as HAPluginConfig} />,
+    );
+    expect(render({})).toContain('Kitchen Door');
+    const html = render({ showNames: false });
+    expect(html).not.toContain('Kitchen Door');
+    expect(html).not.toContain('Porch Light');
+    expect(html).toContain('<svg');
+    expect(html).toContain('Open');
+  });
+
+  it('drops the header row when a rule hides the icon and names are off', () => {
+    const html = renderToStaticMarkup(
+      <CardGridView states={[door]} config={{ columns: 1, showNames: false } as HAPluginConfig}
+        lookFor={() => ({ icon: null })} />,
+    );
+    expect(html).not.toContain('<svg');
+    expect(html).not.toContain('Kitchen Door');
+    expect(html).toContain('Open');
+  });
+});
+
+describe('EntityRowView', () => {
+  it('can hide the entity name', () => {
+    const render = (overrides: Partial<HAPluginConfig>) => renderToStaticMarkup(
+      <EntityRowView states={[door]} config={overrides as HAPluginConfig} />,
+    );
+    expect(render({})).toContain('Kitchen Door');
+    const html = render({ showNames: false });
+    expect(html).not.toContain('Kitchen Door');
+    expect(html).toContain('Open');
+  });
 });
 
 describe('EntityCardView', () => {
+  // The hero footer's relative time asks the host SDK for the home's time zone.
+  beforeEach(() => { vi.stubGlobal('window', { __HS_SDK__: {} }); });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('can hide the entity name and keep the icon', () => {
+    const render = (overrides: Partial<HAPluginConfig>) => renderToStaticMarkup(
+      <EntityCardView states={[door]} config={overrides as HAPluginConfig} />,
+    );
+    expect(render({})).toContain('Kitchen Door');
+    const html = render({ showNames: false });
+    expect(html).not.toContain('Kitchen Door');
+    expect(html).toContain('<svg');
+    expect(html).toContain('Open');
+  });
+
   it('honors "show no icon"', () => {
     const plain = renderToStaticMarkup(
       <EntityCardView states={[door]} config={{} as HAPluginConfig} />,
