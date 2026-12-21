@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { entityStateSummary, formatValue, possibleRawStates, formatClock, clockFormatter } from './utils';
+import { entityStateSummary, formatValue, possibleRawStates, isAlertState, formatClock, clockFormatter } from './utils';
 import type { HAStateObject } from './types';
 
 function stub(entityId: string, state = 'on', attributes: Record<string, unknown> = {}): HAStateObject {
@@ -109,6 +109,9 @@ describe('formatValue', () => {
     expect(bs('motion', 'off')).toBe('Clear');
     expect(bs('battery', 'on')).toBe('Low');
     expect(bs('problem', 'off')).toBe('OK');
+    // Home Assistant's name for the class is carbon_monoxide, not co.
+    expect(bs('carbon_monoxide', 'on')).toBe('Alert');
+    expect(isAlertState(stub('binary_sensor.thing', 'on', { device_class: 'carbon_monoxide' }))).toBe(true);
     expect(bs('update', 'off')).toBe('Up to date');
   });
 });

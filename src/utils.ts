@@ -176,7 +176,7 @@ function formatBinarySensor(state: string, deviceClass?: string): string {
       return on ? tr('binary.wet', 'Wet') : tr('binary.dry', 'Dry');
     case 'motion': case 'occupancy': case 'presence': case 'moving': case 'vibration':
       return on ? tr('binary.motion', 'Detected') : tr('binary.noMotion', 'Clear');
-    case 'smoke': case 'gas': case 'co': case 'safety': case 'tamper':
+    case 'smoke': case 'gas': case 'carbon_monoxide': case 'safety': case 'tamper':
       return on ? tr('binary.alert', 'Alert') : tr('binary.clear', 'Clear');
     case 'battery':
       return on ? tr('binary.batteryLow', 'Low') : tr('binary.batteryNormal', 'Normal');
@@ -320,7 +320,7 @@ export function isAlertState(s: HAStateObject): boolean {
   if (!dc) return false;
   return (
     dc === 'door' || dc === 'garage_door' || dc === 'window' || dc === 'opening'
-    || dc === 'smoke' || dc === 'gas' || dc === 'co' || dc === 'safety'
+    || dc === 'smoke' || dc === 'gas' || dc === 'carbon_monoxide' || dc === 'safety'
     || dc === 'tamper' || dc === 'moisture' || dc === 'problem'
   );
 }

@@ -50,6 +50,18 @@
     // absolute calendar date — the one place the host timezone matters.
     state('sensor.attic_probe', '61', { friendly_name: 'Attic Probe', unit_of_measurement: '°F', device_class: 'temperature', state_class: 'measurement' },
       new Date(Date.parse(now) - 40 * 24 * 60 * 60_000).toISOString()),
+    // The domains and classes with no card of their own. Each still needs a
+    // picture that says what it is; `--icons` draws them side by side.
+    state('device_tracker.family_car', 'home', { friendly_name: 'Family Car' }),
+    state('binary_sensor.dishwasher_problem', 'on', { friendly_name: 'Dishwasher', device_class: 'problem' }),
+    state('binary_sensor.co_alarm', 'off', { friendly_name: 'CO Alarm', device_class: 'carbon_monoxide' }),
+    state('binary_sensor.guest_mode', 'off', { friendly_name: 'Guest Mode' }),
+    state('timer.laundry', 'active', { friendly_name: 'Laundry Timer' }),
+    state('todo.shopping', '4', { friendly_name: 'Shopping List' }),
+    state('calendar.family', 'off', { friendly_name: 'Family Calendar' }),
+    state('update.hub_firmware', 'on', { friendly_name: 'Hub Firmware' }),
+    state('input_text.note', 'Back at 5', { friendly_name: 'Note' }),
+    state('some_new_domain.thing', 'ok', { friendly_name: 'Something New' }),
   ];
 
   // A canned 24-hour series per sensor. Returning [] here used to make every

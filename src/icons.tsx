@@ -14,8 +14,9 @@ export type IconName =
   | 'door' | 'window' | 'garage' | 'lock' | 'unlock' | 'motion'
   | 'smoke' | 'water' | 'leak' | 'house' | 'user' | 'music' | 'tv'
   | 'blinds' | 'curtains' | 'camera' | 'fan' | 'shield' | 'plug'
-  | 'palette' | 'robot' | 'help'
-  | 'moon' | 'megaphone' | 'play' | 'hidden';
+  | 'palette' | 'robot' | 'dot'
+  | 'moon' | 'megaphone' | 'play' | 'hidden'
+  | 'pin' | 'calendar' | 'timer' | 'list' | 'text' | 'download' | 'warning';
 
 /** A Home Assistant icon saved on a look rule: its canonical `mdi:` name
  *  and the SVG path data that draws it. */
@@ -77,10 +78,19 @@ const GLYPHS: Record<IconName, React.ReactNode> = {
   plug: (<><path d="M12 22v-5M9 8V2M15 8V2M5 8h14v4a7 7 0 0 1-14 0V8z" /></>),
   palette: (<><circle cx="13.5" cy="6.5" r="1.5" /><circle cx="17.5" cy="10.5" r="1.5" /><circle cx="8.5" cy="7.5" r="1.5" /><circle cx="6.5" cy="12.5" r="1.5" /><path d="M12 22A10 10 0 0 1 12 2c5 0 10 4 10 8a5 5 0 0 1-5 5h-2a2 2 0 0 0-1 4c0 2-2 3-4 3z" /></>),
   robot: (<><rect x="4" y="8" width="16" height="12" rx="2" /><path d="M12 8V4M8 4h8" /><circle cx="9" cy="14" r="1" /><circle cx="15" cy="14" r="1" /></>),
-  help: (<><circle cx="12" cy="12" r="10" /><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3" /><line x1="12" y1="17" x2="12.01" y2="17" /></>),
+  // The neutral glyph for anything with no picture of its own. Never a
+  // question mark: on a wall that reads as something being wrong.
+  dot: (<><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="3" /></>),
   moon: (<><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z" /></>),
   megaphone: (<><path d="M3 11l18-5v12L3 14v-3z" /><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6" /></>),
   play: (<><circle cx="12" cy="12" r="10" /><polygon points="10 8 16 12 10 16 10 8" /></>),
+  pin: (<><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z" /><circle cx="12" cy="10" r="3" /></>),
+  calendar: (<><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></>),
+  timer: (<><path d="M10 2h4" /><path d="M12 14l3-3" /><circle cx="12" cy="14" r="8" /></>),
+  list: (<><path d="M8 6h13M8 12h13M8 18h13" /><path d="M3 6h.01M3 12h.01M3 18h.01" /></>),
+  text: (<><path d="M4 7V4h16v3" /><path d="M9 20h6" /><path d="M12 4v16" /></>),
+  download: (<><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="M7 10l5 5 5-5" /><path d="M12 15V3" /></>),
+  warning: (<><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /><path d="M12 9v4" /><path d="M12 17h.01" /></>),
   // Eye-off: the editor's "show no icon" swatch.
   hidden: (<><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" /><path d="M10.73 5.08A10.4 10.4 0 0 1 12 5c7 0 10 7 10 7a13.2 13.2 0 0 1-1.67 2.68" /><path d="M6.61 6.61A13.5 13.5 0 0 0 2 12s3 7 10 7a9.7 9.7 0 0 0 5.39-1.61" /><path d="M2 2l20 20" /></>),
 };
@@ -144,30 +154,48 @@ export function Icon({ name, size = 18, className, style }: IconProps) {
   );
 }
 
-/** Map an HA entity to the best icon. Domain-first, device_class refines. */
+/** Map an HA entity to the best icon. Domain-first, device_class refines.
+ *  A domain or class nobody has listed gets the neutral dot. */
 export function iconFor(s: HAStateObject): IconName {
   const domain = entityDomain(s.entity_id);
   const dc = s.attributes.device_class as string | undefined;
 
-  if (domain === 'sensor') return sensorIcon(dc);
-  if (domain === 'binary_sensor') return binaryIcon(dc);
-  if (domain === 'light') return 'lightbulb';
-  if (domain === 'switch') return dc === 'outlet' ? 'plug' : 'power';
-  if (domain === 'climate') return 'thermometer';
-  if (domain === 'weather') return 'cloud';
-  if (domain === 'person') return 'user';
-  if (domain === 'media_player') return dc === 'tv' ? 'tv' : 'music';
-  if (domain === 'cover') return coverIcon(dc);
-  if (domain === 'lock') return s.state === 'unlocked' ? 'unlock' : 'lock';
-  if (domain === 'fan') return 'fan';
-  if (domain === 'camera') return 'camera';
-  if (domain === 'alarm_control_panel') return 'shield';
-  if (domain === 'scene') return 'palette';
-  if (domain === 'automation' || domain === 'script') return 'robot';
-  if (domain === 'vacuum' || domain === 'lawn_mower') return 'robot';
-  if (domain === 'input_boolean') return 'power';
-  if (domain === 'input_number') return 'gauge';
-  return 'help';
+  switch (domain) {
+    case 'sensor': return sensorIcon(dc);
+    case 'binary_sensor': return binaryIcon(dc);
+    case 'light': return 'lightbulb';
+    case 'switch': return dc === 'outlet' ? 'plug' : 'power';
+    case 'input_boolean': return 'power';
+    case 'climate': case 'water_heater': return 'thermometer';
+    case 'humidifier': return 'droplet';
+    case 'valve': return 'water';
+    case 'weather': return 'cloud';
+    case 'sun': return 'sun';
+    case 'person': return 'user';
+    // A tracker can be a phone, a tag or a car, and Home Assistant does not
+    // say which, so it gets the one picture that is right for all of them.
+    case 'device_tracker': case 'zone': case 'geo_location': return 'pin';
+    case 'media_player': return dc === 'tv' ? 'tv' : 'music';
+    case 'remote': return 'tv';
+    case 'cover': return coverIcon(dc);
+    case 'lock': return s.state === 'unlocked' ? 'unlock' : 'lock';
+    case 'fan': return 'fan';
+    case 'camera': case 'image': return 'camera';
+    case 'alarm_control_panel': return 'shield';
+    case 'siren': case 'notify': return 'megaphone';
+    case 'scene': return 'palette';
+    case 'automation': case 'script': return 'robot';
+    case 'vacuum': case 'lawn_mower': return 'robot';
+    case 'button': case 'input_button': return 'play';
+    case 'number': case 'input_number': case 'counter': return 'gauge';
+    case 'select': case 'input_select': case 'todo': return 'list';
+    case 'text': case 'input_text': return 'text';
+    case 'calendar': case 'schedule':
+    case 'date': case 'datetime': case 'input_datetime': return 'calendar';
+    case 'timer': case 'time': return 'timer';
+    case 'update': return 'download';
+    default: return 'dot';
+  }
 }
 
 function sensorIcon(dc?: string): IconName {
@@ -192,14 +220,19 @@ function binaryIcon(dc?: string): IconName {
     case 'window': case 'opening': return 'window';
     case 'motion': case 'moving': case 'vibration': return 'motion';
     case 'occupancy': case 'presence': return 'house';
-    case 'smoke': case 'gas': case 'co': return 'smoke';
+    case 'smoke': case 'gas': case 'carbon_monoxide': return 'smoke';
     case 'moisture': return 'leak';
-    case 'battery': return 'battery';
+    case 'battery': case 'battery_charging': return 'battery';
     case 'connectivity': return 'signal';
     case 'lock': return 'lock';
     case 'plug': case 'power': return 'plug';
     case 'light': return 'sun';
-    default: return 'help';
+    case 'cold': case 'heat': return 'thermometer';
+    case 'problem': case 'safety': case 'tamper': return 'warning';
+    case 'running': return 'play';
+    case 'sound': return 'megaphone';
+    case 'update': return 'download';
+    default: return 'dot';
   }
 }
 

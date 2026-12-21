@@ -79,10 +79,18 @@ const ENTITIES = {
   ],
 };
 
+// --icons swaps in the entities that have no card of their own, to check
+// each one draws a picture that says what it is.
+const ICON_ENTITIES = [
+  'device_tracker.family_car', 'person.jamie', 'todo.shopping', 'update.hub_firmware',
+  'timer.laundry', 'some_new_domain.thing', 'binary_sensor.dishwasher_problem',
+  'binary_sensor.co_alarm', 'binary_sensor.guest_mode', 'calendar.family', 'input_text.note',
+];
+
 const CONFIG = {
   view,
   haUrl: 'http://ha.test:8123',
-  entities: ENTITIES[view] ?? ENTITIES.default,
+  entities: process.argv.includes('--icons') ? ICON_ENTITIES : ENTITIES[view] ?? ENTITIES.default,
   refreshInterval: 30,
   showHeader: true,
   columns: 2,

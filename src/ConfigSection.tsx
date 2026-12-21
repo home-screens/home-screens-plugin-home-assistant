@@ -19,7 +19,7 @@ import {
 } from './view-entities';
 import { testConnection, fetchStates, fetchAreas, ConnectionResult } from './api';
 import { fetchSecretStatus, saveHaToken } from './secrets';
-import { friendlyName, entityStateSummary } from './utils';
+import { friendlyName, entityStateSummary, isAlertState } from './utils';
 import { settingsHaUrl, saveSettingsHaUrl } from './settings';
 import { Icon, iconFor } from './icons';
 import {
@@ -1760,14 +1760,7 @@ function MissingEntityRow({ entityId, onToggle }: {
 }
 
 function stateColor(s: HAStateObject): string {
-  const d = entityDomain(s.entity_id);
-  if (d === 'binary_sensor' && s.state === 'on') {
-    const dc = s.attributes.device_class;
-    if (dc === 'door' || dc === 'garage_door' || dc === 'window'
-      || dc === 'smoke' || dc === 'gas' || dc === 'moisture' || dc === 'problem') {
-      return '#f87171';
-    }
-  }
+  if (isAlertState(s)) return '#f87171';
   if (s.state === 'unavailable') return 'rgba(255,255,255,0.3)';
   if (s.state === 'on' || s.state === 'open' || s.state === 'unlocked' || s.state === 'playing') {
     return '#86efac';
