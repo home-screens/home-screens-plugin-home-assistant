@@ -7,16 +7,18 @@ A plugin for [Home Screens](https://homescreens.dev) — the open-source smart d
 - **No code.** Pick entities from a searchable browser. No Jinja2, no template strings.
 - **Type-aware rendering.** Sensors get units + trend arrows, lights show brightness, climate gets a temperature arc, media shows album art, and people show the photo you gave them in Home Assistant.
 - **15+ domains.** `sensor`, `binary_sensor`, `light`, `switch`, `climate`, `weather`, `person`, `media_player`, `cover`, `lock`, `fan`, `input_boolean`, `automation`, `scene`, `camera`.
-- **12 widget views.** Card grid, status board, by area, single entity, single row, climate, media, cameras, buttons, alerts, batteries, power.
+- **13 widget views.** Card grid, status board, by area, single entity, single row, climate, media, cameras, buttons, alerts, home status, batteries, power.
 - **3 full-screen views.** Dashboard, energy flow, and timeline are built to be the only module on a screen (see [Full-screen views](#full-screen-views)).
 - **Interactive.** Tap lights/switches/fans/input_booleans/automations to toggle. Tap scenes to activate. Tap media_player to play/pause. Tap covers to toggle. Hold a light, cover, or fan card for full controls — brightness, warmth, color, blind position, fan speed — and tap a climate card for setpoints and modes. Locks take a deliberate one-second hold, so a passing elbow can't open the front door.
-- **Automatic colors.** A running heater, an unlocked door, an open blind, somebody home: the things worth noticing color themselves, with no rules to write. Your own color rules still win, and the whole thing has an off switch.
+- **Automatic colors.** A running heater, an unlocked door, an open blind, somebody home: the things worth noticing color themselves, with no rules to write. Battery icons go green, amber, or red with their level. Your own color rules still win, and the whole thing has an off switch.
 - **Dashboard (full screen).** A whole screen of your home: rooms as sections, tiles you tap and hold, the weather and who's home along the top. Turn on the at-a-glance column for weather, people, house power, and scenes down the left side. Made for a wall-mounted display with the Home Assistant module as the only thing on the screen.
 - **Energy flow (full screen).** Solar, grid, battery, and house as a live diagram, with power moving along the wires at the speed it's really flowing. Pick your power sensors and it sorts them out by name.
 - **Timeline (full screen).** What happened at home today: a 24-hour lane for every light, door, lock, and person, and the story in words underneath ("Emma came home 3:12 PM").
+- **Home status.** Says "Everything looks good", or lists what needs a look: smoke and leaks first, then unlocked doors, stuck robots, open doors and windows, and low batteries. If a door, lock, or alarm stops answering, it says it can't check it. It finds them by itself, and you can tell it never to mention something. Compact mode is a single line for the corner of any screen.
 - **Batteries.** One view that finds every battery level Home Assistant knows about, emptiest first, and says how many need charging.
 - **Power.** What the house is pulling right now, big enough to read from the doorway, with the day's shape drawn behind it and the day's low, average, and high underneath.
 - **Trends.** Turn on **24-hour history** to draw a sparkline with the day's range on sensor cards that measure things (temperature, power, CO₂...). The single-entity view draws that day full-width behind the number instead.
+- **Entity pictures.** When an integration gives an entity its own picture, like the bins on a waste collection calendar, it shows in place of the icon.
 - **Home Assistant icons.** Look rules take any Home Assistant icon by its `mdi:` name. The editor looks the name up and saves the icon with the rule, so displays never download an icon font or icon catalog.
 - **Tiny.** ~70 KB gzipped. A shared display cache means N modules on one screen make one `/api/states` call per tick.
 
@@ -72,7 +74,13 @@ Dashboard, Energy Flow, and Timeline sit under **Full screen** in the View picke
 3. Set **Text size** to about 24 on a 1080p display, 40 on 4K. Everything inside scales from that one number.
 4. The module header starts off for these views; the view carries its own title. Turn **Show header** on if you want it back.
 
-The Dashboard with nothing picked shows everything that lives in your Home Assistant areas (one section per area). Pick entities to narrow it down, or choose one area. Scenes are never pulled in automatically; pick the ones you want on the wall.
+The Dashboard with nothing picked shows everything that lives in your Home Assistant areas (one section per area), plus the people and weather. Pick entities to narrow it down, or choose one area. It shows each device itself, not everything that comes with it: you get the speaker without its sound settings, and the vacuum without its brush hours. When a room's lights are grouped, the group stands for its numbered bulbs. Washers and dryers show what they are doing, and when they will be done while they run. If you do want one of the extras on the wall, pick your entities by hand. Scenes are never pulled in automatically; pick the ones you want on the wall. Anything you have hidden in Home Assistant stays off the automatic Dashboard too.
+
+Along the top, the Dashboard tells you how the house is doing: which doors or windows are open, whether everything is locked, the alarm, how many lights are on, and low batteries. On an automatic Dashboard that covers the whole house, even things that aren't in a room.
+
+Got a lot of rooms? Turn on **One tile per room** and each room becomes a single tile with its temperature, how many lights are on, any lights that aren't responding, anything standing open, and any leak, smoke, or unlocked door. Tap a room to see and use what's in it.
+
+To turn lights off, tap the light button next to a room's name. To turn off every light the top counts, hold "5 lights on" for a second. Both go away if you turn off the tap controls.
 
 ## Conditional visibility (state publishing)
 

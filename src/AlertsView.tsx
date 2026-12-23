@@ -16,7 +16,7 @@ import { Icon, isIconName } from './icons';
 import {
   evaluateAlerts, acknowledgeAlert, readAcks, writeAcks, type AlertAcks,
 } from './rules';
-import { friendlyName, formatValue } from './utils';
+import { durationSince, forDuration, friendlyName, formatValue } from './utils';
 import { tr } from './i18n';
 import { useScale } from './scale';
 import { useTheme, withAlpha, type Theme } from './theme';
@@ -271,16 +271,6 @@ function ackedTone(t: Theme): { accent: string; chipBg: string; title: string } 
   };
 }
 
-/** "for 12m" / "just now" — how long the state has been what it is. */
-function forDuration(iso: string, now = Date.now()): string {
-  const { unit, count } = durationSince(iso, now);
-  if (unit === 'none') return '';
-  if (unit === 'justNow') return tr('time.justNow', 'just now');
-  if (unit === 'minutes') return tr('alerts.forMinutes', 'for {count}m', { count });
-  if (unit === 'hours') return tr('alerts.forHours', 'for {count}h', { count });
-  return tr('alerts.forDays', 'for {count}d', { count });
-}
-
 /** "12m" / "just now" — the same duration with no "for", for the compact pill
  *  where it sits beside the title in a nowrap strip with no room for one.
  *  Stripping the prefix off `forDuration` would only ever work in English. */
@@ -293,21 +283,6 @@ function bareDuration(iso: string, now = Date.now()): string {
   return tr('time.days', '{count}d', { count });
 }
 
-/** How long ago `iso` was, as a unit and a count — the choice of unit, with
- *  no wording attached, so the two phrasings above can't drift apart. */
-function durationSince(iso: string, now: number): {
-  unit: 'none' | 'justNow' | 'minutes' | 'hours' | 'days'; count: number;
-} {
-  const t = Date.parse(iso);
-  if (Number.isNaN(t)) return { unit: 'none', count: 0 };
-  const sec = Math.floor(Math.max(0, now - t) / 1000);
-  if (sec < 60) return { unit: 'justNow', count: 0 };
-  const min = Math.floor(sec / 60);
-  if (min < 60) return { unit: 'minutes', count: min };
-  const hr = Math.floor(min / 60);
-  if (hr < 24) return { unit: 'hours', count: hr };
-  return { unit: 'days', count: Math.floor(hr / 24) };
-}
 
 function CheckGlyph({ size }: { size: number }) {
   return (

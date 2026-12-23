@@ -1,10 +1,10 @@
-import { autoDashboardEntities } from './dashboard';
 import { describe, expect, it } from 'vitest';
 import type { HAStateObject, HAArea } from './types';
 import {
   groupByArea, sectionStats, partitionHero, lockSummary, peopleSummary,
   houseClimate, tileTone, tileStateLine, dailyForecast, parseForecastResponse,
-  initials, formatDegrees,
+  initials, formatDegrees, foldBulbs, lightsToTurnOff, withoutGroups, lightsNotResponding, settleGroups, autoDashboardEntities, roomStates, summaryStates, nameInRoom,
+  lightsOn, openings, alarmSummary, lowBatteries,
 } from './dashboard';
 
 const state = (entity_id: string, s: string, attributes: Record<string, unknown> = {}): HAStateObject => ({
@@ -278,22 +278,128 @@ describe('initials', () => {
 });
 
 describe('autoDashboardEntities', () => {
-  const st = (id: string) => ({ entity_id: id, state: 'on', attributes: {}, last_changed: '', last_updated: '' });
+  const st = (id: string, value = 'on') => state(id, value);
+  const ids = (list: HAStateObject[]) => list.map((s) => s.entity_id);
   const states = [st('light.a'), st('update.core'), st('sensor.b'), st('switch.c'), st('light.unplaced')];
   const areas = [
     { area_id: 'k', name: 'Kitchen', entities: ['light.a', 'update.core', 'light.missing'] },
     { area_id: 'l', name: 'Living', entities: ['sensor.b', 'switch.c', 'light.a'] },
   ];
+  const home = { areas, hidden: [] as string[], devices: [] as string[][] };
+  const loose = [
+    st('person.jamie', 'home'), st('person.guest', 'unknown'),
+    st('weather.broken', 'unavailable'), st('weather.home', 'sunny'), st('weather.second', 'sunny'),
+  ];
+
   it('draws every placed entity in area order, skipping plumbing domains and duplicates', () => {
-    expect(autoDashboardEntities(states, areas).map((s) => s.entity_id))
-      .toEqual(['light.a', 'sensor.b', 'switch.c']);
+    expect(ids(autoDashboardEntities(states, home))).toEqual(['light.a', 'sensor.b', 'switch.c']);
   });
   it('narrows to one area', () => {
-    expect(autoDashboardEntities(states, areas, 'l').map((s) => s.entity_id))
+    expect(ids(autoDashboardEntities([...states, ...loose], home, 'l')))
       .toEqual(['sensor.b', 'switch.c', 'light.a']);
   });
-  it('draws nothing until the areas arrive', () => {
+  it('draws nothing until the areas arrive, or when no room holds anything', () => {
     expect(autoDashboardEntities(states, null)).toEqual([]);
-    expect(autoDashboardEntities(states, [])).toEqual([]);
+    expect(autoDashboardEntities([...states, ...loose], { areas: [], hidden: [], devices: [] })).toEqual([]);
+  });
+  it('leaves out what the family hid in Home Assistant', () => {
+    expect(ids(autoDashboardEntities(
+      [...states, ...loose], { devices: [], areas, hidden: ['sensor.b', 'person.jamie', 'weather.home'] })))
+      .toEqual(['light.a', 'switch.c', 'weather.second']);
+  });
+  it('adds people and one weather entity that belong to no room', () => {
+    expect(ids(autoDashboardEntities([...states, ...loose], home)))
+      .toEqual(['light.a', 'sensor.b', 'switch.c', 'person.jamie', 'weather.home']);
+  });
+  it('does not turn those into an Other section, but keeps picked ones', () => {
+    const visible = autoDashboardEntities([...states, ...loose], home);
+    expect(ids(roomStates(visible, areas, true))).toEqual(['light.a', 'sensor.b', 'switch.c']);
+    expect(roomStates(visible, areas, false)).toBe(visible);
+  });
+  it('summarizes the whole house only when nothing narrows it', () => {
+    const visible = [st('light.a')];
+    const hiding = { devices: [], areas, hidden: ['switch.c'] };
+    expect(ids(summaryStates(states, visible, hiding, true)))
+      .toEqual(['light.a', 'update.core', 'sensor.b', 'light.unplaced']);
+    expect(ids(summaryStates(states, visible, hiding, true, 'l'))).toEqual(['light.a', 'sensor.b']);
+    expect(summaryStates(states, visible, hiding, false)).toBe(visible);
+  });
+  it('lets a group stand for its numbered bulbs', () => {
+    const named = (id: string, friendly_name: string, value = 'on', entity_id?: string[]) => state(id, value, { friendly_name, entity_id });
+    const members = ['light.1', 'light.2', 'light.lamp'];
+    const bulbs = [named('light.1', 'Kitchen 1'), named('light.2', 'Kitchen 2', 'unavailable'), named('light.lamp', 'Lamp')];
+    expect(ids(foldBulbs([...bulbs, named('light.g', 'Kitchen', 'on', members)]))).toEqual(['light.2', 'light.lamp', 'light.g']);
+    expect(ids(foldBulbs([...bulbs, named('light.g', 'Kitchen', 'unavailable', members)]))).toEqual(['light.lamp', 'light.g']);
+    expect(foldBulbs(bulbs)).toBe(bulbs);
+    const entry = [named('light.1', 'Entry 1'), named('light.2', 'Entry 2'), named('light.g', 'Entryway', 'on', ['light.1', 'light.2'])];
+    expect(ids(foldBulbs(entry))).toEqual(['light.g']);
+    const own = [named('light.1', 'Bedside lamp 1'), named('light.2', 'Bedside lamp 2'), named('light.lamp', 'Ceiling'), named('light.g', 'Bedroom', 'on', members)];
+    expect(foldBulbs(own)).toBe(own);
+  });
+  it('counts a partly hidden group only when nothing listed explains it', () => {
+    const group = (value: string) => state('light.g', value, { entity_id: ['light.x', 'light.y', 'light.hidden'] });
+    expect(ids(withoutGroups([st('light.x', 'on'), st('light.y', 'off'), group('on')]))).toEqual(['light.x', 'light.y']);
+    expect(ids(withoutGroups([st('light.x', 'off'), st('light.y', 'off'), group('on')]))).toContain('light.g');
+    // The count and the switch differ: the hidden bulb must go dark too.
+    const board = [st('light.x', 'on'), st('light.y', 'off'), group('on')];
+    expect(ids(lightsOn(board))).toEqual(['light.x']);
+    expect(ids(lightsToTurnOff(board))).toEqual(['light.x', 'light.g']);
+    expect(ids(lightsToTurnOff([...board, st('light.hidden', 'on')]))).toEqual(['light.x', 'light.hidden']);
+    const locks = [st('lock.front', 'unlocked'), st('lock.back', 'locked'), state('lock.all', 'unlocked', { entity_id: ['lock.front', 'lock.back'] })];
+    expect(lockSummary(locks)).toMatchObject({ kind: 'unlocked', names: { length: 1 } });
+  });
+  it('knows a group is unreachable when all of its bulbs are', () => {
+    const group = state('light.room', 'on', { entity_id: ['light.x', 'light.y'] });
+    const all = [st('light.x', 'unavailable'), st('light.y', 'unavailable'), group];
+    expect(settleGroups([group], all)[0].state).toBe('unavailable');
+    expect(settleGroups([group], [st('light.x', 'unavailable'), st('light.y', 'off'), group])[0].state).toBe('on');
+    expect(ids(lightsNotResponding(all))).toEqual(['light.x', 'light.y']);
+  });
+});
+
+describe('nameInRoom', () => {
+  it('calls an appliance by its name', () => {
+    expect(nameInRoom('Washer Machine state', 'Laundry room')).toBe('Washer');
+    expect(nameInRoom('Washing machine state', 'Laundry room')).toBe('Washing machine state');
+  });
+  it('drops the room the heading already says', () => {
+    expect(nameInRoom('Living Room Ceiling light', 'Living room')).toBe('Ceiling light');
+    expect(nameInRoom('Kitchen - window', 'Kitchen')).toBe('Window');
+  });
+  it('keeps names that would stop making sense', () => {
+    expect(nameInRoom('Kitchen', 'Kitchen')).toBe('Kitchen');
+    expect(nameInRoom('Kitchen 2', 'Kitchen')).toBe('Kitchen 2');
+    expect(nameInRoom('Officejet', 'Office')).toBe('Officejet');
+    expect(nameInRoom('Hall lamp', null)).toBe('Hall lamp');
+  });
+});
+
+describe('house summary', () => {
+  it('counts lights once when a group and its bulbs are both there', () => {
+    const a = state('light.a', 'on');
+    const b = state('light.b', 'off');
+    const group = state('light.group', 'on', { entity_id: ['light.a', 'light.b'] });
+    expect(lightsOn([group, a, b])).toEqual([a]);
+    // Bulbs hidden behind the group: the group is what the family knows.
+    expect(lightsOn([group])).toEqual([group]);
+  });
+  it('finds open doors and garages, not blinds, and one door once', () => {
+    const garage = state('cover.garage', 'open', { device_class: 'garage', friendly_name: 'Garage door' });
+    const contact = state('binary_sensor.garage', 'on', { device_class: 'garage_door', friendly_name: 'Garage Door' });
+    const blind = state('cover.blind', 'open', { device_class: 'blind' });
+    const shut = state('binary_sensor.window', 'off', { device_class: 'window' });
+    expect(openings([garage, contact, blind, shut, door])).toEqual([garage, door]);
+  });
+  it('reports the most serious alarm and ignores one it cannot read', () => {
+    const off = state('alarm_control_panel.a', 'disarmed');
+    const armed = state('alarm_control_panel.b', 'armed_night');
+    const ringing = state('alarm_control_panel.c', 'triggered');
+    expect(alarmSummary([off, armed])).toEqual({ alarm: armed, level: 'armed' });
+    expect(alarmSummary([off, ringing, armed])?.level).toBe('triggered');
+    expect(alarmSummary([state('alarm_control_panel.d', 'unavailable'), lamp])).toBeNull();
+  });
+  it('counts batteries that need charging', () => {
+    const cell = (id: string, level: string) => state(id, level, { device_class: 'battery' });
+    expect(lowBatteries([cell('sensor.a', '12'), cell('sensor.b', '60'), cell('sensor.c', 'unknown')])).toBe(1);
   });
 });

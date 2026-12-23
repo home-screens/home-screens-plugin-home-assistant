@@ -44,7 +44,7 @@ describe('historyEnabledFor', () => {
   const DRAWS: HAView[] = ['card-grid', 'room', 'dashboard', 'entity-card'];
   const IGNORES: HAView[] = [
     'entity-row', 'status-board', 'climate', 'media',
-    'cameras', 'buttons', 'alerts', 'batteries', 'energy-flow', 'timeline',
+    'cameras', 'buttons', 'alerts', 'batteries', 'home-status', 'energy-flow', 'timeline',
   ];
 
   it('fetches only for the views that accept a history prop', () => {

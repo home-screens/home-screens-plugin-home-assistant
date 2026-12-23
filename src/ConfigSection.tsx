@@ -10,14 +10,14 @@
 import React from 'react';
 import ReactDOM from 'react-dom';
 import type { PluginConfigSectionProps } from './hs-plugin';
-import type { HAStateObject, HAArea, HAPluginConfig, HAView } from './types';
+import type { HAStateObject, HAHome, HAPluginConfig, HAView } from './types';
 import {
   entityDomain, CONTROL_VIEWS, ENTITY_VIEWS, COMPACT_VIEWS, HISTORY_VIEWS, FULL_SCREEN_VIEWS,
   NAME_VIEWS, headerShown } from './types';
 import {
   VIEW_ENTITIES, acceptsAnything, unusedEntityIds,
 } from './view-entities';
-import { testConnection, fetchStates, fetchAreas, ConnectionResult } from './api';
+import { testConnection, fetchStates, fetchHome, ConnectionResult } from './api';
 import { fetchSecretStatus, saveHaToken } from './secrets';
 import { friendlyName, entityStateSummary, isAlertState } from './utils';
 import { settingsHaUrl, saveSettingsHaUrl } from './settings';
@@ -37,7 +37,9 @@ import {
   ClimateView, MediaView, CameraView, BatteriesView, PowerView, EmptyState,
 } from './views';
 import { DashboardView } from './DashboardView';
-import { autoDashboardEntities } from './dashboard';
+import { autoDashboardEntities, settleGroups, summaryStates } from './dashboard';
+import { HomeStatusView } from './HomeStatusView';
+import { StatusEditor } from './StatusEditor';
 import { EnergyFlowView } from './EnergyFlowView';
 import { TimelineView } from './TimelineView';
 
@@ -58,6 +60,7 @@ const VIEWS: { value: HAView; label: string }[] = [
   { value: 'cameras', label: 'Cameras' },
   { value: 'buttons', label: 'Buttons' },
   { value: 'alerts', label: 'Alerts' },
+  { value: 'home-status', label: 'Home Status' },
   { value: 'batteries', label: 'Batteries' },
   { value: 'power', label: 'Power' },
   { value: 'energy-flow', label: 'Energy Flow' },
@@ -67,7 +70,7 @@ const VIEWS: { value: HAView; label: string }[] = [
 /** Views that pick their own content — the entity browser has nothing to
  *  do for them. */
 const SELF_SOURCED_VIEWS: ReadonlySet<HAView> = new Set<HAView>([
-  'buttons', 'alerts', 'batteries',
+  'buttons', 'alerts', 'home-status', 'batteries',
 ]);
 
 /**
@@ -112,7 +115,8 @@ const CONTROLS_OFF_NOTE = 'Shows information only, touch does nothing.';
 function displaySettings(config: HAPluginConfig): Array<{
   key: 'showHeader' | 'showControls' | 'compactMode' | 'fastUpdates'
     | 'showHistory' | 'autoTones' | 'heroColumn' | 'showRowDividers'
-    | 'showStatusDots' | 'showNames';
+    | 'showStatusDots' | 'showNames' | 'roomTiles'
+    | 'statusOpenings' | 'statusBatteries' | 'statusProblems';
   label: string;
   /** Lower-case name for the collapsed summary, where the settings run
    *  together in one line and "Show header" would read as a sentence start. */
@@ -179,8 +183,34 @@ function displaySettings(config: HAPluginConfig): Array<{
       key: 'compactMode' as const,
       label: 'Compact mode',
       short: 'compact',
-      desc: 'Tighter spacing, so more fits.',
+      desc: view === 'home-status'
+        ? 'Just one line, for a corner of the screen.'
+        : 'Tighter spacing, so more fits.',
       checked: config.compactMode,
+    });
+  }
+  // Missing key = on, matching normalizeConfig's `!== false`.
+  if (view === 'home-status') {
+    rows.push({
+      key: 'statusOpenings' as const,
+      label: 'Doors and windows',
+      short: 'doors and windows',
+      desc: 'Mention the ones standing open.',
+      checked: config.statusOpenings !== false,
+    });
+    rows.push({
+      key: 'statusBatteries' as const,
+      label: 'Low batteries',
+      short: 'batteries',
+      desc: 'Mention the ones at 20% or less.',
+      checked: config.statusBatteries !== false,
+    });
+    rows.push({
+      key: 'statusProblems' as const,
+      label: 'Problems',
+      short: 'problems',
+      desc: 'Stuck robots and devices needing help.',
+      checked: config.statusProblems !== false,
     });
   }
   // Missing key = on, matching normalizeConfig's `!== false`.
@@ -209,6 +239,16 @@ function displaySettings(config: HAPluginConfig): Array<{
       desc: 'Weather, people, power, and scenes on the left.',
       checked: config.heroColumn === true,
     });
+    // One room on its own has nothing to choose between.
+    if (!config.area) {
+      rows.push({
+        key: 'roomTiles' as const,
+        label: 'One tile per room',
+        short: 'room tiles',
+        desc: 'Tap a room to see what is in it.',
+        checked: config.roomTiles === true,
+      });
+    }
   }
   if (ENTITY_VIEWS.has(view)) {
     rows.push({
@@ -336,6 +376,8 @@ const READ_ONLY_NOTES: Partial<Record<HAView, string>> = {
   'status-board': 'The status board is for reading at a glance. Its rows are'
     + ' too small to press safely, so pick Card Grid if you want to switch'
     + ' things on and off.',
+  'home-status': 'Finds open doors, unlocked locks, alarms, leaks, and low batteries'
+    + ' on its own, and says everything looks good when there is nothing to do.',
   batteries: 'Battery levels are for reading. There is nothing here to switch.',
   power: 'The power chart is for reading. There is nothing here to switch.',
   cameras: 'Cameras show live pictures only.',
@@ -523,7 +565,8 @@ function ConfigModal({
   const [conn, setConn] = React.useState<ConnectionResult | null>(null);
   const [testing, setTesting] = React.useState(false);
   const [states, setStates] = React.useState<HAStateObject[] | null>(null);
-  const [areas, setAreas] = React.useState<HAArea[]>([]);
+  const [home, setHome] = React.useState<HAHome | null>(null);
+  const areas = home?.areas ?? [];
   const [query, setQuery] = React.useState('');
   const [activeFilter, setActiveFilter] = React.useState<FilterKey>('all');
 
@@ -613,9 +656,9 @@ function ConfigModal({
           const s = await fetchStates(url, 10_000);
           if (gen !== testGenRef.current) return;
           setStates(s);
-          const a = await fetchAreas(url);
+          const h = await fetchHome(url);
           if (gen !== testGenRef.current) return;
-          setAreas(a);
+          setHome(h);
         } catch { /* non-fatal */ }
       }
     } finally {
@@ -1052,7 +1095,7 @@ function ConfigModal({
             )}
             {config.view === 'dashboard' && (
               <p style={{ margin: '8px 0 0', fontSize: 11, opacity: 0.55, maxWidth: 520 }}>
-                With nothing picked below, the dashboard shows everything in your areas. Pick entities to narrow it down.
+                With nothing picked below, the dashboard shows everything in your areas, plus people and weather. Anything hidden in Home Assistant stays out. Pick entities to narrow it down.
               </p>
             )}
             {(config.view === 'room' || config.view === 'dashboard') && areas.length > 0 && (
@@ -1102,6 +1145,12 @@ function ConfigModal({
               states={states}
               connected={Boolean(conn?.ok)}
             />
+          )}
+
+          {config.view === 'home-status' && (
+            <StatusEditor config={config} states={states} hidden={home?.hidden ?? []}
+              connected={Boolean(conn?.ok)}
+              onChange={(statusIgnore) => patch({ statusIgnore })} />
           )}
 
           {/* ── ENTITIES ────────────────────────────────────── */}
@@ -1240,7 +1289,7 @@ function ConfigModal({
           {/* ── Preview column (sticky) ─────────────────────── */}
           <div style={{ flex: '1 1 320px', minWidth: 280, maxWidth: 360 }}>
             <div style={{ position: 'sticky', top: 0 }}>
-              <PreviewPane config={config} states={states} areas={areas} />
+              <PreviewPane config={config} states={states} home={home} />
             </div>
           </div>
 
@@ -1274,23 +1323,23 @@ function ConfigModal({
 // without leaving the modal. Taps don't invoke services (no onCommand) —
 // this is a visual preview, not an interactive mirror.
 
-function PreviewPane({ config, states, areas }: {
+function PreviewPane({ config, states, home }: {
   config: HAPluginConfig;
   states: HAStateObject[] | null;
-  areas: HAArea[];
+  home: HAHome | null;
 }) {
   const entitySet = React.useMemo(() => new Set(config.entities), [config.entities]);
   const visible = React.useMemo(() => {
     if (!states) return [];
     // Same rule as the display: an unpicked dashboard draws the house.
     if (config.view === 'dashboard' && config.entities.length === 0) {
-      return autoDashboardEntities(states, areas, config.area);
+      return settleGroups(autoDashboardEntities(states, home, config.area), states);
     }
-    return states
+    return settleGroups(states, states)
       .filter((s) => entitySet.has(s.entity_id))
       .sort((a, b) =>
         config.entities.indexOf(a.entity_id) - config.entities.indexOf(b.entity_id));
-  }, [states, entitySet, config.entities, config.view, config.area, areas]);
+  }, [states, entitySet, config.entities, config.view, config.area, home]);
 
   // Fixed-size frame mimicking the default module dimensions. Views inside
   // are naturally responsive; we clip anything that overflows.
@@ -1320,7 +1369,7 @@ function PreviewPane({ config, states, areas }: {
         scrollbarWidth: 'thin',
         scrollbarColor: 'rgba(255,255,255,0.2) transparent',
       }}>
-        <PreviewBody config={config} visible={visible} states={states} areas={areas} />
+        <PreviewBody config={config} visible={visible} states={states} home={home} />
       </div>
 
       <div style={{
@@ -1332,11 +1381,11 @@ function PreviewPane({ config, states, areas }: {
   );
 }
 
-function PreviewBody({ config, visible, states, areas }: {
+function PreviewBody({ config, visible, states, home }: {
   config: HAPluginConfig;
   visible: HAStateObject[];
   states: HAStateObject[] | null;
-  areas: HAArea[];
+  home: HAHome | null;
 }) {
   // Buttons preview needs no entities — it renders config rows. Taps stay
   // inert (no onInvoke), mirroring the other views' no-onCommand contract.
@@ -1373,9 +1422,10 @@ function PreviewBody({ config, visible, states, areas }: {
   if (states == null) {
     return <EmptyState message="Connect to Home Assistant to preview." />;
   }
-  // Batteries finds its own entities — an empty selection is normal there.
+  // These find their own entities — an empty selection is normal there.
   if (visible.length === 0
-    && config.view !== 'cameras' && config.view !== 'batteries') {
+    && config.view !== 'cameras' && config.view !== 'batteries'
+    && config.view !== 'home-status') {
     return <EmptyState message="Select some entities to see a preview." />;
   }
   // The preview frame is 320px wide — force compact card styling regardless
@@ -1388,7 +1438,12 @@ function PreviewBody({ config, visible, states, areas }: {
     // normalizeConfig; the preview renders from raw module config, so apply
     // the same injection here (CameraView builds URLs from config.haUrl).
     haUrl: settingsHaUrl(),
-    compactMode: true,
+    // On home status, compact is a different layout, not tighter spacing.
+    compactMode: config.view === 'home-status' ? config.compactMode : true,
+    statusOpenings: config.statusOpenings !== false,
+    statusBatteries: config.statusBatteries !== false,
+    statusProblems: config.statusProblems !== false,
+    statusIgnore: config.statusIgnore ?? [],
     columns: Math.min(config.columns ?? 2, 2),
   };
   // Look rules and automatic colors render live in the preview so "garage
@@ -1397,7 +1452,10 @@ function PreviewBody({ config, visible, states, areas }: {
     normalizeLookRules(config.lookRules), config.autoTones !== false);
   const viewProps = {
     states: visible, allStates: states ?? undefined, config: previewConfig,
-    areas, preview: true, lookFor,
+    summary: summaryStates(
+      settleGroups(states ?? [], states ?? []), visible, home,
+      config.view === 'dashboard' && config.entities.length === 0, config.area),
+    areas: home?.areas, hidden: home?.hidden, preview: true, lookFor,
   };
   switch (config.view) {
     case 'card-grid': return <CardGridView {...viewProps} />;
@@ -1408,6 +1466,7 @@ function PreviewBody({ config, visible, states, areas }: {
     case 'climate': return <ClimateView {...viewProps} />;
     case 'media': return <MediaView {...viewProps} />;
     case 'cameras': return <CameraView {...viewProps} />;
+    case 'home-status': return <HomeStatusView {...viewProps} />;
     case 'batteries': return <BatteriesView {...viewProps} />;
     // No history in the preview (it never fetches any), so this shows the
     // live number and the day's chart appears on the display. Same gap the

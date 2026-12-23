@@ -527,10 +527,12 @@ interface DetailSheetProps {
  *  control + name + state line + ✕), the 15s idle auto-dismiss, and the
  *  footer hint. Children get bumpIdle for slider gestures — pointer-downs
  *  anywhere in the sheet already re-arm the timer via the backdrop. */
-function SheetFrame({ state, stateLine, leading, onClose, children }: {
-  state: HAStateObject;
+export function SheetFrame({ title, stateLine, leading, maxWidth = 480, onClose, children }: {
+  title: string;
   stateLine: string;
   leading?: React.ReactNode;
+  /** Authored px, before the module scale. */
+  maxWidth?: number;
   onClose: () => void;
   children: (bumpIdle: () => void) => React.ReactNode;
 }) {
@@ -556,7 +558,7 @@ function SheetFrame({ state, stateLine, leading, onClose, children }: {
       }}
     >
       <div style={{
-        width: '100%', maxWidth: u(480),
+        width: '100%', maxWidth: u(maxWidth), boxSizing: 'border-box',
         // The sheet grows with the Text size, and the module it lives in
         // does not — a scaled-up sheet in a short module would otherwise
         // clip its own ✕ and leave the backdrop tap as the only way out.
@@ -573,7 +575,7 @@ function SheetFrame({ state, stateLine, leading, onClose, children }: {
             <div style={{
               fontSize: u(15), fontWeight: 600, letterSpacing: '-0.01em', color: t.fg(),
               overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-            }}>{friendlyName(state)}</div>
+            }}>{title}</div>
             <div style={{ fontSize: u(11), color: t.fg(0.5), marginTop: u(2) }}>
               {stateLine}
             </div>
@@ -711,7 +713,7 @@ function LightDetailSheet({ state, onCommand, onClose }: DetailSheetProps) {
       : describeLightColor(state);
 
   return (
-    <SheetFrame state={state} stateLine={lightStateLine(state)}
+    <SheetFrame title={friendlyName(state)} stateLine={lightStateLine(state)}
       leading={<PowerButton on={on} onClick={() => onCommand(state, 'toggle')} />}
       onClose={onClose}>
       {(bumpIdle) => mode == null ? null : (<>
@@ -955,7 +957,7 @@ function ClimateDetailSheet({ state, onCommand, onClose }: DetailSheetProps) {
   const range = usePendingSteps(liveRange, commitRange);
 
   return (
-    <SheetFrame state={state} stateLine={climateStateLine(state)} onClose={onClose}>
+    <SheetFrame title={friendlyName(state)} stateLine={climateStateLine(state)} onClose={onClose}>
       {(bumpIdle) => (<>
         {model?.kind === 'single' && (
           <Stepper label={tr('sheet.setTo', 'Set to')} value={single.shown}
@@ -1055,7 +1057,7 @@ function CoverDetailSheet({ state, onCommand, onClose }: DetailSheetProps) {
   const pct = Math.round(fraction * 100);
 
   return (
-    <SheetFrame state={state} stateLine={coverStateLine(state)} onClose={onClose}>
+    <SheetFrame title={friendlyName(state)} stateLine={coverStateLine(state)} onClose={onClose}>
       {(bumpIdle) => (<>
         {positional && (
           <div>
@@ -1107,7 +1109,7 @@ function FanDetailSheet({ state, onCommand, onClose }: DetailSheetProps) {
   const pct = Math.round(fraction * 100);
 
   return (
-    <SheetFrame state={state} stateLine={fanStateLine(state)}
+    <SheetFrame title={friendlyName(state)} stateLine={fanStateLine(state)}
       leading={<PowerButton on={on} onClick={() => onCommand(state, 'toggle')} />}
       onClose={onClose}>
       {(bumpIdle) => (
@@ -1157,7 +1159,7 @@ function VacuumDetailSheet({ state, onCommand, onClose }: DetailSheetProps) {
   const speed = currentFanSpeed(state);
 
   return (
-    <SheetFrame state={state} stateLine={vacuumStateLine(state)} onClose={onClose}>
+    <SheetFrame title={friendlyName(state)} stateLine={vacuumStateLine(state)} onClose={onClose}>
       {(bumpIdle) => (<>
         {rows.map((row) => (
           <div key={row.join()} style={{ display: 'flex', gap: u(10) }}>

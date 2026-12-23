@@ -35,6 +35,7 @@ const MATRIX: Record<HAView, { accepts: string; max: 1 | 'many' }> = {
   cameras:        { accepts: 'camera', max: 'many' },
   buttons:        { accepts: 'any', max: 'many' },
   alerts:         { accepts: 'any', max: 'many' },
+  'home-status':  { accepts: 'watched', max: 'many' },
   batteries:      { accepts: 'battery', max: 'many' },
   power:          { accepts: 'sensor', max: 1 },
   'energy-flow':  { accepts: 'power', max: 'many' },
@@ -66,6 +67,8 @@ describe('view entities', () => {
     for (const s of SAMPLE) {
       const ok = want.accepts === 'any'
         ? true
+        : want.accepts === 'watched'
+          ? s.attributes.device_class === 'battery' || entityDomain(s.entity_id) === 'lock'
         : want.accepts === 'battery'
           ? s.attributes.device_class === 'battery'
           : want.accepts === 'power'

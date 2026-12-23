@@ -7,11 +7,11 @@ import React from 'react';
 import type { HAStateObject, CardCommand } from './types';
 import { entityDomain } from './types';
 import {
-  friendlyName, formatValue, relativeTime, isActiveState, isAlertState,
+  friendlyName, formatValue, relativeTime, isMoment, isActiveState, isAlertState,
   batteryAlert, formatHistoryRange, weatherLabel,
 } from './utils';
-import { Icon, iconFor } from './icons';
-import { lookAccent, type ResolvedLook } from './rules';
+import { EntityIcon } from './EntityIcon';
+import { lookIconAccent, type ResolvedLook } from './rules';
 import { safeEntityPicture, pictureBackground } from './artwork';
 import { useLongPress, HOLD_TO_RUN_MS } from './controls';
 import { sparkPaths, type HistorySeries } from './history';
@@ -84,24 +84,27 @@ export function CardShell({ state, compact, spanFull, onClick, pressProps, child
   );
 }
 
-/** Whether cards print the entity name in their header. EntityCard sets it
- *  from the view's `showNames` so the sixteen domain cards need not each
- *  carry the flag down to CardHeader. */
-const NameVisibility = React.createContext(true);
+/** What every card header needs from the view: whether to print the entity
+ *  name (`showNames`), and the connection URL that entity pictures resolve
+ *  against. EntityCard sets it so the sixteen domain cards need not each
+ *  carry both down to CardHeader. */
+const HeaderContext = React.createContext<{ showName: boolean; haUrl?: string }>({ showName: true });
 
-function CardHeader({ state, color, look }: {
+function CardHeader({ state, color, look, picture = true }: {
   state: HAStateObject; color?: string; look?: ResolvedLook;
+  /** False for a card that already shows the entity's picture itself. */
+  picture?: boolean;
 }) {
   const u = useScale();
   const t = useTheme();
-  const showName = React.useContext(NameVisibility);
-  const accent = lookAccent(look, t);
+  const { showName, haUrl } = React.useContext(HeaderContext);
+  const accent = lookIconAccent(look, t);
   const showIcon = look?.icon !== null;
   // A header with neither icon nor name would still cost the card its gap.
   if (!showIcon && !showName) return null;
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: u(8), color: accent ?? color ?? 'currentColor' }}>
-      {showIcon && <Icon name={look?.icon ?? iconFor(state)} size={u(18)} />}
+      <EntityIcon state={state} look={look} haUrl={haUrl} picture={picture} size={u(18)} />
       {showName && <span
         style={{
           fontSize: u(10),
@@ -122,18 +125,21 @@ function CardHeader({ state, color, look }: {
 // Convention for every domain card: the big value renders `look?.label ??
 // <its domain default>`, and toggled domains guard their fade with
 // `&& look?.label === undefined` — even an empty custom label is intentional.
-function BigValue({ children, faint, compact }: {
+function BigValue({ children, faint, compact, phrase }: {
   children: React.ReactNode; faint?: boolean; compact?: boolean;
+  /** "Tomorrow 7:00 AM" loses its time at the full size on a narrow card.
+   *  Smaller letters on the same line height keep the cards level. */
+  phrase?: boolean;
 }) {
   const u = useScale();
   const t = useTheme();
   return (
     <div
       style={{
-        fontSize: compact ? u(20) : u(24),
+        fontSize: phrase ? u(17) : compact ? u(20) : u(24),
         fontWeight: 600,
         letterSpacing: '-0.02em',
-        lineHeight: 1.15,
+        lineHeight: `${u((compact ? 20 : 24) * 1.15)}px`,
         color: faint ? t.fg(0.55) : t.fg(),
         fontVariantNumeric: 'tabular-nums',
         overflow: 'hidden',
@@ -180,13 +186,14 @@ function SensorCard({ state, compact, look, history }: ReadOnlyCardProps & { his
   return (
     <CardShell state={state} compact={compact} tone={alert ? 'alert' : 'default'} look={look}>
       <CardHeader state={state} look={look} />
-      <BigValue compact={compact}>{look?.label ?? formatValue(state)}</BigValue>
+      <BigValue compact={compact} phrase={look?.label === undefined && isMoment(state)}>
+        {look?.label ?? formatValue(state)}
+      </BigValue>
       {history ? (
         <Sparkline state={state} series={history} alert={alert} compact={compact} />
       ) : (
-        <SubText>
-          <span>{relativeTime(state.last_changed)}</span>
-        </SubText>
+        // When a date was set would only read as a second, conflicting one.
+        !isMoment(state) && <SubText><span>{relativeTime(state.last_changed)}</span></SubText>
       )}
     </CardShell>
   );
@@ -375,7 +382,7 @@ function PersonCard({ state, compact, look, haUrl }: ReadOnlyCardProps & {
           pointerEvents: 'none',
         }} />
       )}
-      <CardHeader state={state} look={look} />
+      <CardHeader state={state} look={look} picture={false} />
       <BigValue compact={compact} faint={!home && look?.label === undefined}>
         {look?.label ?? formatValue(state)}
       </BigValue>
@@ -571,8 +578,10 @@ function GenericCard({ state, compact, look }: ReadOnlyCardProps) {
   return (
     <CardShell state={state} compact={compact} look={look}>
       <CardHeader state={state} look={look} />
-      <BigValue compact={compact}>{look?.label ?? formatValue(state)}</BigValue>
-      <SubText><span>{relativeTime(state.last_changed)}</span></SubText>
+      <BigValue compact={compact} phrase={look?.label === undefined && isMoment(state)}>
+        {look?.label ?? formatValue(state)}
+      </BigValue>
+      {!isMoment(state) && <SubText><span>{relativeTime(state.last_changed)}</span></SubText>}
     </CardShell>
   );
 }
@@ -621,16 +630,20 @@ interface EntityCardProps {
   /** Matched look rule for this entity (tone / icon / label overrides). */
   look?: ResolvedLook;
   /** Connection URL, for resolving root-relative `entity_picture` paths
-   *  (person portraits) against the HA origin. */
+   *  against the HA origin. */
   haUrl?: string;
   /** Print the entity name in the card header. Missing = yes. */
   showName?: boolean;
 }
 
 export function EntityCard({ showName, ...props }: EntityCardProps) {
-  const card = <DomainCard {...props} />;
-  if (showName !== false) return card;
-  return <NameVisibility.Provider value={false}>{card}</NameVisibility.Provider>;
+  const { haUrl } = props;
+  const header = React.useMemo(() => ({ showName: showName !== false, haUrl }), [showName, haUrl]);
+  return (
+    <HeaderContext.Provider value={header}>
+      <DomainCard {...props} />
+    </HeaderContext.Provider>
+  );
 }
 
 function DomainCard({ state, compact, onCommand, onOpenDetail, history, look, haUrl }: Omit<EntityCardProps, 'showName'>) {

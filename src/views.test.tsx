@@ -195,7 +195,7 @@ describe('DashboardView scene buttons', () => {
   it('keeps the scene name when a rule turns value text off', () => {
     const html = renderToStaticMarkup(
       <DashboardView states={[scene, light]}
-        config={{ heroColumn: true, columns: 2 } as HAPluginConfig}
+        config={{ entities: [scene.entity_id], heroColumn: true, columns: 2 } as HAPluginConfig}
         lookFor={(s) => (s.entity_id === scene.entity_id ? { icon: null, label: '' } : undefined)} />,
     );
     expect(html).toContain('Movie Night');

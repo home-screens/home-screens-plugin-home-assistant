@@ -25,7 +25,7 @@
   window.__HS_SDK__ = {
     pluginFetch: async (_id, opts) => {
       const path = opts.url.replace(/^https?:\/\/[^/]+/, '');
-      const body = window.__MOCK__.route(path);
+      const body = window.__MOCK__.route(path, opts.payload);
       return new Response(JSON.stringify(body), {
         status: 200, headers: { 'Content-Type': 'application/json' },
       });

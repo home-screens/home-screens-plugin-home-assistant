@@ -107,6 +107,16 @@ export interface HAArea {
   entities: string[];
 }
 
+/** How the home is laid out, from Home Assistant's registries. */
+export interface HAHome {
+  areas: HAArea[];
+  /** Entities the family has hidden in Home Assistant. Picking one by hand
+   *  still shows it; nothing pulls one in automatically. */
+  hidden: string[];
+  /** Entity ids that belong to one device, a list per device in a room. */
+  devices: string[][];
+}
+
 /** Every view, in editor picker order. The union derives from this so the
  *  runtime list and the type cannot drift: a view added here is immediately
  *  a case the capability sets below have to answer for. */
@@ -122,6 +132,7 @@ export const ALL_VIEWS = [
   'cameras',
   'buttons',
   'alerts',
+  'home-status',
   'batteries',
   'power',
   'energy-flow',
@@ -161,10 +172,11 @@ export const NAME_VIEWS: ReadonlySet<HAView> = new Set<HAView>([
   'card-grid', 'status-board', 'room', 'entity-card', 'entity-row',
 ]);
 
-/** Views that pass `compact` down to what they draw. Room draws EntityCard
+/** Views that pass `compact` down to what they draw. Home status reads it as
+ *  "just the one line". Room draws EntityCard
  *  too but never passes `compact`, so it is deliberately absent. */
 export const COMPACT_VIEWS: ReadonlySet<HAView> = new Set<HAView>([
-  'card-grid', 'batteries', 'buttons', 'alerts',
+  'card-grid', 'batteries', 'buttons', 'alerts', 'home-status',
 ]);
 
 /**
@@ -298,6 +310,16 @@ export interface HAPluginConfig {
   /** Dashboard view: an at-a-glance column (weather, people, power, scenes)
    *  on the left of the rooms. Off by default; ignored by every other view. */
   heroColumn: boolean;
+  /** Dashboard view: draw each room as one tile that opens to its devices,
+   *  instead of every device. Off by default. */
+  roomTiles: boolean;
+  /** Home status view: mention open doors and windows, low batteries, and
+   *  things reporting a problem. All on by default. */
+  statusOpenings: boolean;
+  statusBatteries: boolean;
+  statusProblems: boolean;
+  /** Home status view: entities never to mention. */
+  statusIgnore: string[];
 }
 
 export function entityDomain(entityId: string): string {

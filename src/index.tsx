@@ -13,9 +13,9 @@
 
 import React from 'react';
 import type { PluginComponentProps, ModuleStyle } from './hs-plugin';
-import type { HAStateObject, HAArea, HAPluginConfig, HAView, HAButtonRow } from './types';
+import type { HAStateObject, HAHome, HAPluginConfig, HAView, HAButtonRow } from './types';
 import { ALL_VIEWS, headerShown } from './types';
-import { fetchStates, fetchAreas, fetchHistory, callService, invokeService } from './api';
+import { fetchStates, fetchHome, fetchHistory, invokeService } from './api';
 import { normalizeButtons, buildServicePayload } from './buttons';
 import { normalizeAlerts, normalizeLookRules, makeLookResolver, type ResolvedLook } from './rules';
 import { ButtonsView } from './ButtonsView';
@@ -23,7 +23,7 @@ import { AlertsView } from './AlertsView';
 import { subscribeFastPoll, getFastPollValues } from './fast-poll';
 import {
   getCachedStates, setCachedStates,
-  getCachedAreas, setCachedAreas, patchCachedStates, reconcileStates,
+  getCachedHome, setCachedHome, patchCachedStates, reconcileStates,
   getCachedHistory, setCachedHistory,
 } from './cache';
 import {
@@ -35,7 +35,11 @@ import {
   ClimateView, MediaView, CameraView, BatteriesView, PowerView, EmptyState,
 } from './views';
 import { DashboardView } from './DashboardView';
-import { autoDashboardEntities } from './dashboard';
+import { autoDashboardEntities, isLiveSummary, settleGroups, summaryStates } from './dashboard';
+import { useMinuteClock } from './hooks';
+import { isMoment } from './utils';
+import { HomeStatusView } from './HomeStatusView';
+import { watchKind } from './attention';
 import { EnergyFlowView } from './EnergyFlowView';
 import { TimelineView } from './TimelineView';
 import { DetailSheet } from './controls';
@@ -59,6 +63,7 @@ export default function HomeAssistantPlugin({ config: rawConfig, style }: Plugin
   const buttonsKey = rawConfig.buttons != null ? JSON.stringify(rawConfig.buttons) : '';
   const alertsKey = rawConfig.alerts != null ? JSON.stringify(rawConfig.alerts) : '';
   const lookRulesKey = rawConfig.lookRules != null ? JSON.stringify(rawConfig.lookRules) : '';
+  const statusIgnoreKey = rawConfig.statusIgnore != null ? JSON.stringify(rawConfig.statusIgnore) : '';
   // Read the plugin-level URL once per render and feed it to the memo: it is
   // host state, not part of rawConfig, so without this dep a plugin-settings
   // change would leave already-mounted widgets polling the old server until
@@ -73,8 +78,9 @@ export default function HomeAssistantPlugin({ config: rawConfig, style }: Plugin
       rawConfig.refreshInterval, rawConfig.showHeader, rawConfig.showNames,
       rawConfig.showRowDividers, rawConfig.showStatusDots, rawConfig.columns,
       rawConfig.showControls, rawConfig.compactMode, rawConfig.fastUpdates,
-      rawConfig.showHistory, rawConfig.autoTones, rawConfig.heroColumn, settingsUrl, entitiesKey,
-      buttonsKey, alertsKey, lookRulesKey,
+      rawConfig.showHistory, rawConfig.autoTones, rawConfig.heroColumn, rawConfig.roomTiles,
+      rawConfig.statusOpenings, rawConfig.statusBatteries, rawConfig.statusProblems,
+      settingsUrl, entitiesKey, buttonsKey, alertsKey, lookRulesKey, statusIgnoreKey,
     ],
   );
   const [states, setStates] = React.useState<HAStateObject[] | null>(() =>
@@ -96,8 +102,9 @@ export default function HomeAssistantPlugin({ config: rawConfig, style }: Plugin
     statesRef.current = next;
     setStates(next);
   }, []);
-  const [areas, setAreas] = React.useState<HAArea[] | null>(() =>
-    config.haUrl ? getCachedAreas(config.haUrl) : null);
+  const [home, setHome] = React.useState<HAHome | null>(() =>
+    config.haUrl ? getCachedHome(config.haUrl) : null);
+  const [homeFailed, setHomeFailed] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
   // The plugin-level URL can change without a remount (see the settingsUrl
@@ -111,7 +118,8 @@ export default function HomeAssistantPlugin({ config: rawConfig, style }: Plugin
     if (prevUrlRef.current === config.haUrl) return;
     prevUrlRef.current = config.haUrl;
     applyStates(config.haUrl ? getCachedStates(config.haUrl) : null);
-    setAreas(config.haUrl ? getCachedAreas(config.haUrl) : null);
+    setHome(config.haUrl ? getCachedHome(config.haUrl) : null);
+    setHomeFailed(false);
     setError(null);
   }, [config.haUrl, applyStates]);
 
@@ -181,15 +189,26 @@ export default function HomeAssistantPlugin({ config: rawConfig, style }: Plugin
   const autoFill = config.view === 'dashboard' && config.entities.length === 0;
   const visibleStates = React.useMemo(() => {
     if (!states) return [];
-    if (autoFill) return autoDashboardEntities(states, areas, config.area);
-    return states
+    if (autoFill) return settleGroups(autoDashboardEntities(states, home, config.area), states);
+    return settleGroups(states, states)
       .filter((s) => entitySet.has(s.entity_id))
       .sort((a, b) => {
         const ai = config.entities.indexOf(a.entity_id);
         const bi = config.entities.indexOf(b.entity_id);
         return ai - bi;
       });
-  }, [states, entitySet, config.entities, autoFill, areas, config.area]);
+  }, [states, entitySet, config.entities, autoFill, home, config.area]);
+
+  // What the dashboard's top strip counts: the whole house (or the one
+  // area) when the board fills itself, otherwise just what it shows.
+  const summary = React.useMemo(
+    () => summaryStates(settleGroups(states ?? [], states ?? []), visibleStates, home, autoFill, config.area),
+    [states, visibleStates, home, autoFill, config.area]);
+
+  // "in 35 min" goes stale on its own, so a module showing a moment redraws
+  // on the minute even when no poll brings a change. Home status counts
+  // minutes too ("Open for 12m").
+  useMinuteClock(config.view === 'home-status' || visibleStates.some(isMoment));
 
   // Fast lane — a shared 2s state-only poll (see fast-poll.ts) that merges
   // fresh `state` values into the full-poll snapshot, so bus publishes and
@@ -201,16 +220,22 @@ export default function HomeAssistantPlugin({ config: rawConfig, style }: Plugin
   // The alerts view watches its rules' entities instead of config.entities
   // (which stays empty for it) — a firing alert should pop within the 2s
   // lane, not wait out the refresh interval.
-  const fastIds = React.useMemo(() => {
+  // Joined into one string so a poll that changes no ids does not resubscribe.
+  const fastIdsKey = React.useMemo(() => {
     const ids = config.view === 'alerts'
       ? config.alerts.map((a) => a.entityId)
-      : autoFill ? visibleStates.map((s) => s.entity_id) : config.entities;
-    return Array.from(new Set(ids)).filter(isPublishableEntityId);
-  }, [config.view, config.alerts, config.entities, autoFill, visibleStates]);
+      // Batteries can wait for the full poll; a leak cannot.
+      : config.view === 'home-status'
+        ? (states ?? []).filter((s) => (watchKind(s) ?? 'battery') !== 'battery').map((s) => s.entity_id)
+      : autoFill
+        ? [...visibleStates, ...summary.filter(isLiveSummary)].map((s) => s.entity_id)
+        : config.entities;
+    return Array.from(new Set(ids)).filter(isPublishableEntityId).join(',');
+  }, [config.view, config.alerts, config.entities, autoFill, visibleStates, summary, states]);
   React.useEffect(() => {
     if (!config.fastUpdates || !config.haUrl) return;
-    const ids = fastIds;
-    if (ids.length === 0) return;
+    if (!fastIdsKey) return;
+    const ids = fastIdsKey.split(',');
     return subscribeFastPoll(config.haUrl, ids, (updates) => {
       if (!isMountedRef.current) return;
       applyStates((prev) => {
@@ -235,17 +260,25 @@ export default function HomeAssistantPlugin({ config: rawConfig, style }: Plugin
         return changed ? next : prev;
       });
     });
-  }, [config.fastUpdates, config.haUrl, fastIds, applyStates]);
+  }, [config.fastUpdates, config.haUrl, fastIdsKey, applyStates]);
 
-  // Area fetch — only when a view groups by area.
+  // Area fetch — only when a view groups by area or picks its own entities
+  // and so has to leave out the hidden ones.
   React.useEffect(() => {
-    if (!config.haUrl || (config.view !== 'room' && config.view !== 'dashboard')) return;
+    if (!config.haUrl || !HOME_VIEWS.has(config.view)) return;
     let cancelled = false;
-    (async () => {
+    let timer: ReturnType<typeof setTimeout>;
+    const load = async () => {
+      let next = HOME_REFRESH_MS;
       try {
-        const a = await fetchAreas(config.haUrl);
-        if (!cancelled) { setAreas(a); setCachedAreas(config.haUrl, a, AREAS_TTL_MS); }
+        const h = await fetchHome(config.haUrl);
+        if (cancelled) return;
+        setHomeFailed(false); setHome(h); setCachedHome(config.haUrl, h, HOME_TTL_MS);
       } catch (e) {
+        if (cancelled) return;
+        // Home Assistant may only be restarting, so ask again soon.
+        next = HOME_RETRY_MS;
+        setHomeFailed(true);
         // Non-fatal — RoomView falls back to "Other" grouping. Log so an
         // admin debugging a missing-areas bug can see why instead of
         // staring at silently-empty groups.
@@ -254,8 +287,10 @@ export default function HomeAssistantPlugin({ config: rawConfig, style }: Plugin
           message: `HA areas fetch failed: ${e instanceof Error ? e.message : 'unknown'}`,
         });
       }
-    })();
-    return () => { cancelled = true; };
+      timer = setTimeout(load, next);
+    };
+    void load();
+    return () => { cancelled = true; clearTimeout(timer); };
   }, [config.haUrl, config.view]);
 
   // Sparkline history — one batched call for every eligible entity, shared
@@ -362,16 +397,19 @@ export default function HomeAssistantPlugin({ config: rawConfig, style }: Plugin
   // earlier response would overwrite the later command's value until the
   // next full poll (the fast lane never repairs attributes).
   const commandSeq = React.useRef(new Map<string, number>());
-  const onCommand = React.useCallback(async (
-    state: HAStateObject, service: string, data: Record<string, unknown> = {},
+  const runCommand = React.useCallback(async (
+    ids: string[], domain: string, service: string, data: Record<string, unknown> = {},
   ) => {
-    const domain = state.entity_id.split('.')[0];
-    const seq = (commandSeq.current.get(state.entity_id) ?? 0) + 1;
-    commandSeq.current.set(state.entity_id, seq);
+    const sent = new Map(ids.map((id) => [id, (commandSeq.current.get(id) ?? 0) + 1]));
+    for (const [id, seq] of sent) commandSeq.current.set(id, seq);
     try {
-      const updated = await callService(config.haUrl, domain, service, state.entity_id, data);
+      const response = await invokeService(config.haUrl, domain, service, {
+        entity_id: ids.length === 1 ? ids[0] : ids, ...data,
+      });
       if (!isMountedRef.current) return;
-      if (commandSeq.current.get(state.entity_id) !== seq) return;
+      const isStale = (id: string) => sent.has(id) && commandSeq.current.get(id) !== sent.get(id);
+      if (ids.every(isStale)) return;
+      const updated = response.filter((u) => !isStale(u.entity_id));
       if (updated.length > 0) {
         patchCachedStates(config.haUrl, updated);
         // Apply directly to local state too — patchCachedStates silently
@@ -385,13 +423,24 @@ export default function HomeAssistantPlugin({ config: rawConfig, style }: Plugin
           return Array.from(byId.values());
         });
       }
-      if (!updated.some((u) => u.entity_id === state.entity_id)) scheduleVerify();
+      const answered = new Set(response.map((u) => u.entity_id));
+      if (!ids.every((id) => answered.has(id))) scheduleVerify();
     } catch (e) {
       if (!isMountedRef.current) return;
       window.__HS_SDK__?.emit({ type: 'log', level: 'warn',
         message: `HA ${domain}.${service} failed: ${e instanceof Error ? e.message : 'unknown'}` });
     }
   }, [config.haUrl, applyStates, scheduleVerify]);
+
+  const onCommand = React.useCallback((
+    state: HAStateObject, service: string, data?: Record<string, unknown>,
+  ) => runCommand([state.entity_id], state.entity_id.split('.')[0], service, data), [runCommand]);
+
+  // One call for all of them, so a room goes dark at once instead of bulb by
+  // bulb.
+  const onLightsOff = React.useCallback((lights: HAStateObject[]) => {
+    if (lights.length > 0) void runCommand(lights.map((s) => s.entity_id), 'light', 'turn_off');
+  }, [runCommand]);
 
   // Buttons view — invoke a configured row's service. Rejections propagate
   // to the tile (it owns the "Didn't work" flash); the log line is for the
@@ -437,7 +486,7 @@ export default function HomeAssistantPlugin({ config: rawConfig, style }: Plugin
         <Header config={config} error={error}
           loaded={states != null || config.view === 'buttons'} />
       )}
-      {renderBody({ config, visibleStates, areas, rawStates: states, error, onCommand, onOpenDetail, onInvokeButton, history, historyEnabled, lookFor })}
+      {renderBody({ config, visibleStates, summary, home, homeFailed, rawStates: states, error, onCommand, onLightsOff, onOpenDetail, onInvokeButton, history, historyEnabled, lookFor })}
       {detailState && (
         <DetailSheet state={detailState} onCommand={onCommand} onClose={closeDetail} />
       )}
@@ -458,7 +507,12 @@ export { searchStateKeys } from './search';
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
-const AREAS_TTL_MS = 60_000;
+const HOME_TTL_MS = 60_000;
+const HOME_REFRESH_MS = 10 * 60_000;
+const HOME_RETRY_MS = 30_000;
+
+/** Views that need the area registry or the hidden list. */
+const HOME_VIEWS: ReadonlySet<HAView> = new Set<HAView>(['room', 'dashboard', 'home-status']);
 
 /** Post-command verify delay — long enough for HA's async integrations to
  *  commit the resulting state change, short enough to feel immediate. */
@@ -501,6 +555,12 @@ function normalizeConfig(raw: Record<string, unknown>): HAPluginConfig {
     lookRules: normalizeLookRules(raw.lookRules),
     autoTones: raw.autoTones !== false,
     heroColumn: raw.heroColumn === true,
+    roomTiles: raw.roomTiles === true,
+    statusOpenings: raw.statusOpenings !== false,
+    statusBatteries: raw.statusBatteries !== false,
+    statusProblems: raw.statusProblems !== false,
+    statusIgnore: Array.isArray(raw.statusIgnore)
+      ? raw.statusIgnore.filter((id): id is string => typeof id === 'string') : [],
   };
 }
 
@@ -627,6 +687,7 @@ function labelForView(v: HAPluginConfig['view']): string {
     case 'cameras': return tr('view.cameras', 'Cameras');
     case 'buttons': return tr('view.buttons', 'Buttons');
     case 'alerts': return tr('view.alerts', 'Alerts');
+    case 'home-status': return tr('view.homeStatus', 'Home status');
     case 'batteries': return tr('view.batteries', 'Batteries');
     case 'power': return tr('view.power', 'Power');
     case 'dashboard': return tr('view.dashboard', 'Dashboard');
@@ -644,17 +705,20 @@ function labelForView(v: HAPluginConfig['view']): string {
 function renderBody(args: {
   config: HAPluginConfig;
   visibleStates: HAStateObject[];
-  areas: HAArea[] | null;
+  summary: HAStateObject[];
+  home: HAHome | null;
+  homeFailed: boolean;
   rawStates: HAStateObject[] | null;
   error: string | null;
   onCommand: (state: HAStateObject, service: string, data?: Record<string, unknown>) => void;
+  onLightsOff: (lights: HAStateObject[]) => void;
   onOpenDetail: (state: HAStateObject) => void;
   onInvokeButton: (row: HAButtonRow) => Promise<void>;
   history: Record<string, HistorySeries> | null;
   historyEnabled: boolean;
   lookFor?: (s: HAStateObject) => ResolvedLook | undefined;
 }) {
-  const { config, visibleStates, areas, rawStates, error, onCommand, onOpenDetail, onInvokeButton, history, historyEnabled, lookFor } = args;
+  const { config, visibleStates, summary, home, homeFailed, rawStates, error, onCommand, onLightsOff, onOpenDetail, onInvokeButton, history, historyEnabled, lookFor } = args;
 
   if (!config.haUrl) {
     // Alerts stay invisible even unconfigured — a setup hint painted over a
@@ -684,14 +748,20 @@ function renderBody(args: {
   if (rawStates == null) {
     return <EmptyState message={tr('status.connecting', 'Connecting…')} />;
   }
-  // The batteries view finds its own entities, so an empty entity list is
-  // its normal state, not a setup gap.
+  // Without the hidden list yet, home status would flash up things the family
+  // hid. If the list cannot be had at all, it goes ahead without it.
+  if (config.view === 'home-status' && home == null && !homeFailed) {
+    return <EmptyState message={tr('status.connecting', 'Connecting…')} />;
+  }
+  // Batteries and home status find their own entities, so an empty entity
+  // list is their normal state, not a setup gap.
   if (visibleStates.length === 0
-    && config.view !== 'cameras' && config.view !== 'batteries') {
+    && config.view !== 'cameras' && config.view !== 'batteries'
+    && config.view !== 'home-status') {
     if (config.view === 'dashboard' && config.entities.length === 0) {
       // Automatic fill is waiting on the area registry, or the house has no
       // areas to fill from.
-      return areas == null
+      return home == null
         ? <EmptyState message={tr('status.connecting', 'Connecting…')} />
         : <EmptyState message={tr('empty.noAreas', 'Home Assistant has no areas with entities in them yet. Give your devices rooms, or pick entities in the module config.')} />;
     }
@@ -702,8 +772,12 @@ function renderBody(args: {
     states: visibleStates,
     allStates: rawStates ?? undefined,
     config,
-    areas: areas ?? undefined,
+    summary,
+    areas: home?.areas,
+    hidden: home?.hidden,
+    stale: error != null,
     onCommand: config.showControls ? onCommand : undefined,
+    onLightsOff: config.showControls ? onLightsOff : undefined,
     onOpenDetail: config.showControls ? onOpenDetail : undefined,
     history: historyEnabled ? history ?? undefined : undefined,
     lookFor,
@@ -717,6 +791,7 @@ function renderBody(args: {
     case 'climate': return <ClimateView {...viewProps} />;
     case 'media': return <MediaView {...viewProps} />;
     case 'cameras': return <CameraView {...viewProps} />;
+    case 'home-status': return <HomeStatusView {...viewProps} />;
     case 'batteries': return <BatteriesView {...viewProps} />;
     case 'power': return <PowerView {...viewProps} />;
     case 'dashboard': return <DashboardView {...viewProps} />;

@@ -61,6 +61,23 @@
     state('calendar.family', 'off', { friendly_name: 'Family Calendar' }),
     state('update.hub_firmware', 'on', { friendly_name: 'Hub Firmware' }),
     state('input_text.note', 'Back at 5', { friendly_name: 'Note' }),
+    // Integrations that ship their own pictures. The broken one must fall back
+    // to its icon; measure.mjs answers for the images. `--pictures` draws them.
+    state('sensor.garden_waste', '16', { friendly_name: 'Garden Waste', unit_of_measurement: 'days', icon: 'mdi:leaf', entity_picture: '/waste/img/garden.svg' }),
+    state('sensor.broken_picture', '22', { friendly_name: 'Broken Picture', unit_of_measurement: 'days', entity_picture: '/waste/img/missing.svg' }),
+    state('sensor.car_battery', '40', { friendly_name: 'Car Battery', unit_of_measurement: '%', device_class: 'battery' }),
+    state('sensor.power_price', '2.978', { friendly_name: 'Power Price', unit_of_measurement: 'DKK/kWh' }),
+    // Dates and times, printed in family words. `--moments` draws them.
+    state('sensor.washer_done', '2026-07-26T11:05:00+00:00', { friendly_name: 'Washer Done', device_class: 'timestamp' }),
+    state('sensor.next_alarm', '2026-07-27T12:00:00+00:00', { friendly_name: 'Next Alarm', device_class: 'timestamp' }),
+    state('sensor.last_restart', '2026-06-02T12:00:00+00:00', { friendly_name: 'Last Restart', device_class: 'timestamp' }),
+    state('sensor.bin_day', '2026-07-28', { friendly_name: 'Bin Day', device_class: 'date' }),
+    // Only the automatic dashboard (`--auto`) reaches these: one hidden in
+    // Home Assistant, and an alarm and a door that belong to no room.
+    state('light.hidden_bulb', 'on', { friendly_name: 'Hidden Bulb' }),
+    state('light.living_room_lamp', 'on', { friendly_name: 'Living Room Reading Lamp', brightness: 120, supported_color_modes: ['brightness'] }),
+    state('light.kitchen_island', 'on', { friendly_name: 'Kitchen Island', supported_color_modes: ['onoff'] }),
+    state('alarm_control_panel.house', 'armed_home', { friendly_name: 'House Alarm' }),
     state('some_new_domain.thing', 'ok', { friendly_name: 'Something New' }),
   ];
 
@@ -141,6 +158,15 @@
     { datetime: '2026-07-31T12:00:00Z', condition: 'sunny', temperature: 80, templow: 63 },
   ];
 
+  const HOME = {
+    areas: [
+      { area_id: 'living', name: 'Living Room', entities: ['light.living_room', 'light.living_room_lamp', 'light.hidden_bulb', 'media_player.den'], on: [-1, -1, -1, -1] },
+      { area_id: 'kitchen', name: 'Kitchen', entities: ['light.kitchen', 'light.kitchen_island', 'sensor.washer_done'], on: [-1, -1, -1] },
+      { area_id: 'hall', name: 'Hallway', entities: ['climate.hallway', 'sensor.humidity', 'lock.front_door'], on: [-1, -1, -1] },
+    ],
+    hidden: ['light.hidden_bulb'],
+  };
+
   const CONFIG = {
     version: '2026.7.1',
     location_name: 'Test Home',
@@ -150,7 +176,7 @@
 
   window.__MOCK__ = {
     states: STATES,
-    route(path) {
+    route(path, payload) {
       if (path.startsWith('/api/states')) return STATES;
       if (path.startsWith('/api/config')) return CONFIG;
       if (path.startsWith('/api/services/weather/get_forecasts')) {
@@ -164,7 +190,7 @@
           .map((id) => history(id.trim()))
           .filter((series) => series.length > 0);
       }
-      if (path.startsWith('/api/template')) return '';
+      if (path.startsWith('/api/template')) return payload?.includes('area_entities') ? HOME : '';
       return {};
     },
   };

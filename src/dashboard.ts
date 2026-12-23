@@ -4,7 +4,7 @@
 // No React, no fetch — the view is a render of the regular states poll plus
 // the 24h history the sparklines already load.
 
-import type { HAStateObject, HAArea } from './types';
+import type { HAStateObject, HAArea, HAHome } from './types';
 import { entityDomain } from './types';
 import {
   friendlyName, formatValue, isAlertState, precisionFor, pickDefaultPrecision, formatClock,
@@ -14,6 +14,8 @@ import { brightnessPct } from './light';
 import { climateStateLine } from './climate';
 import { mediaStateLabel } from './media';
 import { isRunning } from './vacuum';
+import { collectBatteries, countNeedingCharge } from './batteries';
+import { worthShowing } from './worth-showing';
 import { tr } from './i18n';
 
 // ── Sections ────────────────────────────────────────────────────────────────
@@ -51,25 +53,84 @@ const AUTO_SKIP_DOMAINS: ReadonlySet<string> = new Set([
  * plumbing domains. A wall display set to "All areas" should light up with
  * the house, not ask for a checklist first. Picking entities turns this off
  * and becomes the filter, the way the other views work.
+ *
+ * Each device brings what it is, not its settings and upkeep readings (see
+ * worth-showing.ts). Anything hidden in Home Assistant stays out. People and weather rarely
+ * belong to an area, so a whole-house board adds them at the end for the top
+ * strip and the at-a-glance column (see roomStates).
  */
 export function autoDashboardEntities(
-  states: HAStateObject[], areas: HAArea[] | undefined | null, areaId?: string | null,
+  states: HAStateObject[], home: HAHome | undefined | null, areaId?: string | null,
 ): HAStateObject[] {
-  if (!areas) return [];
+  if (!home) return [];
+  const { areas } = home;
+  const hidden = new Set(home.hidden);
   const byId = new Map(states.map((s) => [s.entity_id, s]));
   const scope = areaId ? areas.filter((a) => a.area_id === areaId) : areas;
+  const worth = worthShowing(
+    states, home.devices, (id) => AUTO_SKIP_DOMAINS.has(entityDomain(id)), hidden);
   const out: HAStateObject[] = [];
   const seen = new Set<string>();
   for (const area of scope) {
     for (const id of area.entities) {
       if (seen.has(id)) continue;
       const s = byId.get(id);
-      if (!s || AUTO_SKIP_DOMAINS.has(entityDomain(id))) continue;
+      if (!s || !worth.has(id)) continue;
       seen.add(id);
       out.push(s);
     }
   }
+  // Nothing in any room: let the "give your devices rooms" message show
+  // rather than a board with only a top strip.
+  if (areaId || out.length === 0) return out;
+  const loose = states.filter((s) => !seen.has(s.entity_id) && !hidden.has(s.entity_id)
+    // Someone Home Assistant has no way to locate is not "away".
+    && s.state !== 'unknown' && s.state !== 'unavailable');
+  out.push(...loose.filter((s) => entityDomain(s.entity_id) === 'person'));
+  if (!out.some((s) => entityDomain(s.entity_id) === 'weather')) {
+    const weather = loose.find((s) => entityDomain(s.entity_id) === 'weather');
+    if (weather) out.push(weather);
+  }
   return out;
+}
+
+/** What the rooms draw. On an automatic board the people and weather that
+ *  belong to no area are already in the top strip or the column, so they do
+ *  not come back as an "Other" section. */
+export function roomStates(
+  states: HAStateObject[], areas: HAArea[] | undefined, automatic: boolean,
+): HAStateObject[] {
+  if (!automatic || !areas) return states;
+  const placed = new Set(areas.flatMap((a) => a.entities));
+  return states.filter((s) => placed.has(s.entity_id));
+}
+
+/** What the top strip summarizes. A board filling itself answers for the
+ *  whole house, so an open door in no room still counts, or for its one area.
+ *  Picked entities speak only for themselves. */
+export function summaryStates(
+  allStates: HAStateObject[], visible: HAStateObject[],
+  home: HAHome | undefined | null, automatic: boolean, areaId?: string | null,
+): HAStateObject[] {
+  if (!automatic || !home || visible.length === 0) return visible;
+  const hidden = new Set(home.hidden);
+  const area = areaId ? new Set(home.areas.find((a) => a.area_id === areaId)?.entities) : null;
+  return allStates.filter((s) => !hidden.has(s.entity_id) && (!area || area.has(s.entity_id)));
+}
+
+/** A name under its own room heading: "Living Room Ceiling light" is just
+ *  "Ceiling light" there. Kept whole when what is left would not say what
+ *  the thing is ("Kitchen 2"). An appliance's own state goes by the
+ *  appliance: "Washer Machine state" is the washer. The capital is Home Assistant's
+ *  own; a "Washing machine state" somebody named keeps its machine. */
+export function nameInRoom(fullName: string, room: string | null): string {
+  const name = fullName.replace(/(\S) (?:Machine|Operation) state$/, '$1');
+  if (!room || !name.toLowerCase().startsWith(room.toLowerCase())) return name;
+  const rest = name.slice(room.length);
+  if (!/^[\s\-–—:·,_/]/.test(rest)) return name;
+  const trimmed = rest.replace(/^[\s\-–—:·,_/]+/, '');
+  if (!/\p{L}{2}/u.test(trimmed)) return name;
+  return trimmed[0].toUpperCase() + trimmed.slice(1);
 }
 
 export function groupByArea(
@@ -184,12 +245,157 @@ export type LockSummary =
  *  Only real lock entities count; a door contact is a different question
  *  (open, not unlocked) and it already draws as a red tile. */
 export function lockSummary(states: HAStateObject[]): LockSummary {
-  const locks = states.filter((s) => entityDomain(s.entity_id) === 'lock'
-    && s.state !== 'unavailable' && s.state !== 'unknown');
+  const locks = withoutGroups(states.filter((s) => entityDomain(s.entity_id) === 'lock'
+    && s.state !== 'unavailable' && s.state !== 'unknown'));
   if (locks.length === 0) return { kind: 'none' };
   const open = locks.filter((s) => s.state !== 'locked' && s.state !== 'locking');
   if (open.length === 0) return { kind: 'allLocked', count: locks.length };
   return { kind: 'unlocked', names: open.map(friendlyName) };
+}
+
+/** Drop a group its own members already speak for, so a ceiling group and its
+ *  three bulbs count as three, and an open door is not open twice. A group
+ *  still counts when only members hidden in Home Assistant explain its state. */
+export function withoutGroups(states: HAStateObject[]): HAStateObject[] {
+  const byId = new Map(states.map((s) => [s.entity_id, s]));
+  return states.filter((s) => {
+    const members = s.attributes.entity_id;
+    if (!Array.isArray(members) || members.length === 0) return true;
+    return !members.every((m) => byId.has(m))
+      && !members.some((m) => m !== s.entity_id && byId.get(m)?.state === s.state);
+  });
+}
+
+function isLight(s: HAStateObject): boolean {
+  return entityDomain(s.entity_id) === 'light';
+}
+
+/** Lights that cannot be reached, most often because somebody used the wall
+ *  switch. */
+export function lightsNotResponding(states: HAStateObject[]): HAStateObject[] {
+  return withoutGroups(states.filter(isLight)).filter((s) => s.state === 'unavailable');
+}
+
+/** Some hubs keep calling a group "on" after every bulb in it has lost
+ *  power. It is as unreachable as its bulbs. */
+export function settleGroups(states: HAStateObject[], all: HAStateObject[]): HAStateObject[] {
+  if (!states.some((s) => isLight(s) && Array.isArray(s.attributes.entity_id))) return states;
+  const byId = new Map(all.map((s) => [s.entity_id, s]));
+  return states.map((s) => {
+    const members = s.attributes.entity_id;
+    if (!isLight(s) || !Array.isArray(members) || members.length === 0) return s;
+    return members.every((m) => byId.get(m)?.state === 'unavailable') ? { ...s, state: 'unavailable' } : s;
+  });
+}
+
+/** What an automatic board draws of a room's lights. "Kitchen 1" to
+ *  "Kitchen 9" say nothing the "Kitchen" group beside them does not, so the
+ *  group stands for them. A lamp with a name of its own stays, even a numbered
+ *  one ("Bedside lamp 2" in a bedroom of other lights), and so does a bulb
+ *  that stopped responding while the rest carry on. */
+export function foldBulbs(states: HAStateObject[]): HAStateObject[] {
+  const folded = new Set<string>();
+  const byId = new Map(states.map((s) => [s.entity_id, s]));
+  const stem = (s: HAStateObject) => friendlyName(s).toLowerCase().replace(/\s*\d+$/, '');
+  for (const group of states) {
+    const members = group.attributes.entity_id;
+    if (!isLight(group) || !Array.isArray(members)) continue;
+    const bulbs = members.flatMap((id) => (id === group.entity_id ? [] : byId.get(id) ?? []));
+    // "Entry 1" to "Entry 3" in "Entryway": numbered copies and nothing else.
+    const copies = new Set(bulbs.map(stem)).size === 1 && bulbs.every((b) => /\d$/.test(friendlyName(b)));
+    for (const bulb of bulbs) {
+      if (Array.isArray(bulb.attributes.entity_id)) continue;
+      if (!copies && stem(bulb) !== friendlyName(group).toLowerCase()) continue;
+      if (bulb.state === 'unavailable' && group.state !== 'unavailable') continue;
+      folded.add(bulb.entity_id);
+    }
+  }
+  return folded.size > 0 ? states.filter((s) => !folded.has(s.entity_id)) : states;
+}
+
+export function lightsOn(states: HAStateObject[]): HAStateObject[] {
+  return withoutGroups(states.filter(isLight)).filter((s) => s.state === 'on');
+}
+
+/** What to send so that every lit light goes dark. Not the same list as the
+ *  count: a group stands for bulbs that may not be on the board at all, so it
+ *  is left out only when every one of them is. */
+export function lightsToTurnOff(states: HAStateObject[]): HAStateObject[] {
+  const lights = states.filter(isLight);
+  const ids = new Set(lights.map((s) => s.entity_id));
+  return lights.filter((s) => {
+    const members = s.attributes.entity_id;
+    return s.state === 'on'
+      && !(Array.isArray(members) && members.length > 0 && members.every((m) => ids.has(m)));
+  });
+}
+
+const OPENING_SENSORS = new Set(['door', 'garage_door', 'window', 'opening']);
+const OPENING_COVERS = new Set(['door', 'garage', 'gate', 'window']);
+
+/** A door, window, garage, or gate: the things worth shutting. Blinds and
+ *  curtains are covers too, but an open one is not news. */
+export function isOpening(s: HAStateObject): boolean {
+  const deviceClass = s.attributes.device_class ?? '';
+  const domain = entityDomain(s.entity_id);
+  return (domain === 'binary_sensor' && OPENING_SENSORS.has(deviceClass))
+    || (domain === 'cover' && OPENING_COVERS.has(deviceClass));
+}
+
+/** Says whether an opening is a new one. A garage door and the contact sensor
+ *  on it often carry one name; they are one open door. Two contacts of one
+ *  name are two windows. */
+export function onePerOpening(): (s: HAStateObject) => boolean {
+  const seen = new Map<string, string>();
+  return (s) => {
+    const name = friendlyName(s).toLowerCase();
+    const domain = entityDomain(s.entity_id);
+    if ((seen.get(name) ?? domain) !== domain) return false;
+    seen.set(name, domain);
+    return true;
+  };
+}
+
+/** Everything standing open. */
+export function openings(states: HAStateObject[]): HAStateObject[] {
+  const isNew = onePerOpening();
+  return withoutGroups(states.filter(isOpening)).filter((s) => (
+    (s.state === 'on' || s.state === 'open' || s.state === 'opening') && isNew(s)
+  ));
+}
+
+function isAlarm(s: HAStateObject): boolean {
+  return entityDomain(s.entity_id) === 'alarm_control_panel';
+}
+
+export type AlarmLevel = 'triggered' | 'changing' | 'armed' | 'disarmed';
+
+/** The alarm to talk about: the most serious one when there are several. */
+export function alarmSummary(
+  states: HAStateObject[],
+): { alarm: HAStateObject; level: AlarmLevel } | null {
+  const order: AlarmLevel[] = ['triggered', 'changing', 'armed', 'disarmed'];
+  let best: { alarm: HAStateObject; level: AlarmLevel } | null = null;
+  for (const alarm of states) {
+    if (!isAlarm(alarm)) continue;
+    const s = alarm.state;
+    const level: AlarmLevel | null = s === 'triggered' ? 'triggered'
+      : s === 'pending' || s === 'arming' || s === 'disarming' ? 'changing'
+        : s.startsWith('armed') ? 'armed'
+          : s === 'disarmed' ? 'disarmed' : null;
+    if (level && (!best || order.indexOf(level) < order.indexOf(best.level))) best = { alarm, level };
+  }
+  return best;
+}
+
+export function lowBatteries(states: HAStateObject[]): number {
+  return countNeedingCharge(collectBatteries(states));
+}
+
+/** Entities the top strip counts that should flip within seconds, so the
+ *  fast lane follows them even when they are in no room. */
+export function isLiveSummary(s: HAStateObject): boolean {
+  return isLight(s) || isOpening(s) || isAlarm(s) || entityDomain(s.entity_id) === 'lock';
 }
 
 export interface PeopleSummary {

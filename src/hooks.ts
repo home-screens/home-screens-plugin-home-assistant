@@ -30,3 +30,21 @@ export function useElementSize<T extends HTMLElement>(): [React.RefObject<T | nu
   }, []);
   return [ref, size];
 }
+
+/** The time, re-rendering on the minute. Armed to the next minute boundary
+ *  rather than every 60 s from mount, so the minute flips when the real one
+ *  does. Pass false to stand still when nothing on screen depends on it. */
+export function useMinuteClock(enabled = true): number {
+  const [now, setNow] = React.useState(() => Date.now());
+  React.useEffect(() => {
+    if (!enabled) return undefined;
+    let id = 0;
+    const arm = () => {
+      const ms = 60_000 - (Date.now() % 60_000);
+      id = window.setTimeout(() => { setNow(Date.now()); arm(); }, ms);
+    };
+    arm();
+    return () => clearTimeout(id);
+  }, [enabled]);
+  return now;
+}

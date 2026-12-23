@@ -3,7 +3,7 @@
 // rate-limiting + SSRF protection. The plugin never touches HA directly.
 
 import type {
-  HAStateObject, HAConfig, HAArea,
+  HAStateObject, HAConfig, HAArea, HAHome,
 } from './types';
 import { parseStateKey, stringifyAttributeValue } from './shared-state';
 import {
@@ -157,22 +157,33 @@ export async function fetchStates(
 // Registry endpoints are WebSocket-only in HA — use the template API to
 // pull area IDs and their entity members. Most entities are attached to an
 // area via their *device* rather than directly, so we union area_entities
-// with the entity lists of area_devices and de-duplicate. Returns a sorted
-// array.
-export async function fetchAreas(haUrl: string): Promise<HAArea[]> {
+// with the entity lists of area_devices and de-duplicate. Areas come back
+// sorted by name. The hidden list covers the whole house, not only the
+// areas: people and weather are usually in none.
+export async function fetchHome(haUrl: string): Promise<HAHome> {
   // Jinja2's `{% set %}` inside a `{% for %}` is block-scoped — a bare
   // `{% set ents = ents + … %}` in the device loop silently discards its
   // mutation. Wrap `ents` in its own namespace so the device-entity union
   // actually survives the inner loop.
-  const template = `{% set ns = namespace(areas=[]) %}`
+  const template = `{% set ns = namespace(areas=[], devs=[]) %}`
     + `{% for aid in areas() %}`
     + `{% set inner = namespace(ents=area_entities(aid) | list) %}`
     + `{% for d in area_devices(aid) %}`
     + `{% set inner.ents = inner.ents + (device_entities(d) | list) %}`
     + `{% endfor %}`
-    + `{% set ns.areas = ns.areas + [{'area_id': aid, 'name': area_name(aid), 'entities': inner.ents | unique | list}] %}`
+    + `{% set ents = inner.ents | unique | list %}`
+    // Which device each one is on, as a number: Home Assistant refuses to
+    // answer with more than 256 KiB, and a big home's ids come close once.
+    + `{% set on = namespace(nums=[]) %}`
+    + `{% for e in ents %}`
+    + `{% set d = device_id(e) %}`
+    + `{% if d and d not in ns.devs %}{% set ns.devs = ns.devs + [d] %}{% endif %}`
+    + `{% set on.nums = on.nums + [ns.devs.index(d) if d else -1] %}`
     + `{% endfor %}`
-    + `{{ ns.areas | tojson }}`;
+    + `{% set ns.areas = ns.areas + [{'area_id': aid, 'name': area_name(aid), 'entities': ents, 'on': on.nums}] %}`
+    + `{% endfor %}`
+    + `{% set hidden = states | map(attribute='entity_id') | select('is_hidden_entity') | list %}`
+    + `{{ {'areas': ns.areas, 'hidden': hidden} | tojson }}`;
   // The proxy caches GETs only, so a TTL on this POST would be a no-op; 0
   // makes the no-cache reality explicit. Callers that hit this repeatedly
   // memoize the result themselves (display cache in index.tsx, module-scope
@@ -195,10 +206,28 @@ export async function fetchAreas(haUrl: string): Promise<HAArea[]> {
       `Template endpoint returned non-JSON: ${text.slice(0, 120) || '(empty)'}`,
     );
   }
-  if (!Array.isArray(parsed)) {
-    throw new Error('Template endpoint returned unexpected shape (expected array)');
+  const { areas, hidden } = (parsed ?? {}) as { areas?: Array<HAArea & { on: number[] }>; hidden?: string[] };
+  if (!Array.isArray(areas) || !Array.isArray(hidden) || areas.some((a) => !Array.isArray(a.on))) {
+    throw new Error('Template endpoint returned unexpected shape (expected areas and hidden)');
   }
-  return (parsed as HAArea[]).sort((a, b) => a.name.localeCompare(b.name));
+  // An entity moved to another room than its device's is listed in both.
+  const devices: Set<string>[] = [];
+  for (const area of areas) {
+    area.entities.forEach((id, i) => {
+      const device = area.on[i];
+      if (device >= 0) (devices[device] ??= new Set()).add(id);
+    });
+  }
+  return {
+    areas: areas.map(({ area_id, name, entities }) => ({ area_id, name, entities }))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+    hidden,
+    devices: devices.map((ids) => [...ids]),
+  };
+}
+
+export async function fetchAreas(haUrl: string): Promise<HAArea[]> {
+  return (await fetchHome(haUrl)).areas;
 }
 
 /** Batched value fetch for the fast-poll lane. Refs are demanded-key strings
@@ -343,17 +372,6 @@ export async function invokeService(
   }
   // 200 with array of changed states.
   return (await res.json()) as HAStateObject[];
-}
-
-/** Entity-targeted convenience used by cards and the detail sheet. */
-export async function callService(
-  haUrl: string,
-  domain: string,
-  service: string,
-  entityId: string,
-  extra: Record<string, unknown> = {},
-): Promise<HAStateObject[]> {
-  return invokeService(haUrl, domain, service, { entity_id: entityId, ...extra });
 }
 
 /** Full service catalog for the editor's button picker. Changes only when

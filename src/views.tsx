@@ -6,12 +6,13 @@ import React from 'react';
 import type { HAStateObject, HAArea, HAPluginConfig, CardCommand } from './types';
 import { entityDomain } from './types';
 import {
-  friendlyName, formatValue, relativeTime, isActiveState, isAlertState,
+  friendlyName, formatValue, isMoment, relativeTime, isActiveState, isAlertState,
   formatHistoryRange, formatMeasurement,
 } from './utils';
-import { Icon, iconFor, type IconName, type IconRef } from './icons';
+import { Icon, type IconName } from './icons';
+import { EntityIcon } from './EntityIcon';
 import { EntityCard } from './cards';
-import { lookAccent, type ResolvedLook } from './rules';
+import { lookAccent, lookIconAccent, type ResolvedLook } from './rules';
 import { fetchCameraSnapshot } from './api';
 import { safeEntityPicture, pictureBackground } from './artwork';
 import { sparkPaths, sparkY, type HistorySeries } from './history';
@@ -35,12 +36,20 @@ import { useTheme, withAlpha, type Theme } from './theme';
 
 export interface ViewProps {
   states: HAStateObject[];
-  /** Every entity the poll returned, not just the configured ones. Only the
-   *  batteries view uses it — it discovers its own entities. */
+  /** Every entity the poll returned, not just the configured ones, for the
+   *  views that discover their own (batteries, home status). */
   allStates?: HAStateObject[];
+  /** What the dashboard's top strip counts. Absent means `states`. */
+  summary?: HAStateObject[];
   config: HAPluginConfig;
   areas?: HAArea[];
+  /** Entities hidden in Home Assistant, for the views that pick their own. */
+  hidden?: string[];
+  /** The last poll failed, so `states` may be old. */
+  stale?: boolean;
   onCommand?: CardCommand;
+  /** Turn these lights off together, present when controls are enabled. */
+  onLightsOff?: (lights: HAStateObject[]) => void;
   /** Long-press detail sheet opener, present when controls are enabled. */
   onOpenDetail?: (state: HAStateObject) => void;
   /** 24h sparkline series by entity id, present when showHistory is on. */
@@ -149,7 +158,7 @@ export function StatusBoardView({ states, config, lookFor }: ViewProps) {
                 divided={showDividers && (i > 0 || (!showHeadings && groupIndex > 0))}
                 showStatusDot={config.showStatusDots !== false}
                 showName={config.showNames !== false}
-                look={lookFor?.(s)} />
+                look={lookFor?.(s)} haUrl={config.haUrl} />
             ))}
           </div>
         );
@@ -158,12 +167,13 @@ export function StatusBoardView({ states, config, lookFor }: ViewProps) {
   );
 }
 
-function StatusRow({ state, divided, showStatusDot, showName, look }: {
+function StatusRow({ state, divided, showStatusDot, showName, look, haUrl }: {
   state: HAStateObject;
   showName: boolean;
   divided: boolean;
   showStatusDot: boolean;
   look?: ResolvedLook;
+  haUrl?: string;
 }) {
   const u = useScale();
   const t = useTheme();
@@ -172,16 +182,14 @@ function StatusRow({ state, divided, showStatusDot, showName, look }: {
   // A matched look rule's tone recolors the whole row signal path: icon,
   // value text, and the dot (which also gets the "needs attention" glow).
   const accent = lookAccent(look, t);
-  const color = accent ?? (alert ? t.accent.red.base : active ? t.accent.amber.base : t.fg(0.5));
+  const color = lookIconAccent(look, t) ?? (alert ? t.accent.red.base : active ? t.accent.amber.base : t.fg(0.5));
   const dot = accent ?? (alert ? t.danger : active ? t.ok : t.fg(0.15));
   return (
     <div style={{
       display: 'flex', alignItems: 'center', gap: u(10), padding: `${u(8)}px ${u(4)}px`,
       borderTop: divided ? `1px solid ${t.fg(0.04)}` : undefined,
     }}>
-      {look?.icon !== null && (
-        <Icon name={look?.icon ?? iconFor(state)} size={u(15)} style={{ color, flexShrink: 0 }} />
-      )}
+      <EntityIcon state={state} look={look} haUrl={haUrl} size={u(15)} color={color} />
       <span style={{ fontSize: u(13), flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
         {showName && friendlyName(state)}
       </span>
@@ -323,15 +331,20 @@ function HeroSparkline({ series, color, avg }: {
  * the footer out through the bottom of the card. Requires `containerType:
  * inline-size` on the frame, which HeroFrame sets.
  */
-function HeroValue({ color, children }: {
+function HeroValue({ color, phrase, children }: {
   color?: string; children: React.ReactNode;
+  /** "Tomorrow 7:00 AM" is twice the length of a reading, and the end of it
+   *  is the part people came for. */
+  phrase?: boolean;
 }) {
   const u = useScale();
   return (
     <div style={{
       // The clamp bounds scale with the host's Text size; the cqw term
       // between them keeps sizing against the module's own width.
-      fontSize: `clamp(${u(30)}px, 13cqw, ${u(72)}px)`,
+      fontSize: phrase
+        ? `clamp(${u(20)}px, 9.5cqw, ${u(56)}px)`
+        : `clamp(${u(30)}px, 13cqw, ${u(72)}px)`,
       fontWeight: 600, letterSpacing: '-0.04em', lineHeight: 0.95,
       fontVariantNumeric: 'tabular-nums', color,
       // A measurement and its unit are one word; breaking them apart reads
@@ -362,22 +375,22 @@ function HeroFrame({ children }: { children: React.ReactNode }) {
 }
 
 /** The label + icon line above a hero number. */
-function HeroHeader({ icon, color, name }: {
+function HeroHeader({ state, look, haUrl, color, name }: {
+  state: HAStateObject; look?: ResolvedLook; haUrl?: string; color?: string;
   /** Absent hides the name; the icon alone then heads the card. */
-  icon: IconRef | null; color?: string; name?: string;
+  name?: string;
 }) {
   const u = useScale();
   const t = useTheme();
-  if (icon === null && name === undefined) return null;
+  if (look?.icon === null && name === undefined) return null;
   return (
     <div style={{
       display: 'flex', alignItems: 'center', gap: u(10),
       fontSize: u(11), textTransform: 'uppercase', letterSpacing: '0.16em',
       color: t.fg(0.45), minWidth: 0,
     }}>
-      {icon !== null && (
-        <Icon name={icon} size={u(20)} style={{ color: color ?? t.accent.orange.base, flexShrink: 0 }} />
-      )}
+      <EntityIcon state={state} look={look} haUrl={haUrl} size={u(20)}
+        color={color ?? t.accent.orange.base} />
       {name !== undefined && <span style={{
         overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
       }}>{name}</span>}
@@ -454,11 +467,13 @@ export function EntityCardView({ states, config, lookFor, history, onCommand, on
           touchAction: press.pressProps ? 'none' : undefined,
         }}
       >
-        <HeroHeader icon={look?.icon === undefined ? iconFor(s) : look.icon}
-          color={accent} name={config.showNames !== false ? friendlyName(s) : undefined} />
-        <HeroValue color={accent}>{look?.label ?? formatValue(s)}</HeroValue>
+        <HeroHeader state={s} look={look} haUrl={config.haUrl}
+          color={lookIconAccent(look, t)} name={config.showNames !== false ? friendlyName(s) : undefined} />
+        <HeroValue color={accent} phrase={look?.label === undefined && isMoment(s)}>
+          {look?.label ?? formatValue(s)}
+        </HeroValue>
         <HeroFooter>
-          <span>{relativeTime(s.last_changed)}</span>
+          <span>{!isMoment(s) && relativeTime(s.last_changed)}</span>
           {series
             ? <span>{formatHistoryRange(s, series.min, series.max)}</span>
             : hint && <span>{hint}</span>}
@@ -492,7 +507,7 @@ function touchHint(
 // HA energy dashboard needs WebSocket-only long-term statistics; this is the
 // part a kiosk actually reads from across the room.
 
-export function PowerView({ states, history }: ViewProps) {
+export function PowerView({ states, config, history }: ViewProps) {
   const u = useScale();
   const t = useTheme();
   const s = pickPowerEntity(states);
@@ -512,7 +527,7 @@ export function PowerView({ states, history }: ViewProps) {
         display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: u(12),
         boxSizing: 'border-box',
       }}>
-        <HeroHeader icon={iconFor(s)} color={color} name={friendlyName(s)} />
+        <HeroHeader state={s} haUrl={config.haUrl} color={color} name={friendlyName(s)} />
         <HeroValue>{formatValue(s)}</HeroValue>
         {stats ? (
           // The relative time rides along at the end of this row rather than
@@ -634,11 +649,8 @@ export function EntityRowView({ states, config, lookFor, onCommand, onOpenDetail
           pointerEvents: 'none',
         }} />
       )}
-      {look?.icon !== null && (
-        <Icon name={look?.icon ?? iconFor(s)} size={u(22)} style={{
-          color: accent ?? (isActiveState(s) ? t.accent.amber.base : t.fg(0.55)), flexShrink: 0,
-        }} />
-      )}
+      <EntityIcon state={s} look={look} haUrl={config.haUrl} size={u(22)}
+        color={lookIconAccent(look, t) ?? (isActiveState(s) ? t.accent.amber.base : t.fg(0.55))} />
       <span style={{ fontSize: u(14), flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
         {config.showNames !== false && friendlyName(s)}
       </span>

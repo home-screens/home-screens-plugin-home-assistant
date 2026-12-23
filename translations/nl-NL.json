@@ -12,7 +12,14 @@
     "daysAgo": "{count} d geleden",
     "minutes": "{count} min",
     "hours": "{count} u",
-    "days": "{count} d"
+    "days": "{count} d",
+    "inMinutes": "over {count} min",
+    "todayAt": "Vandaag {time}",
+    "tomorrowAt": "Morgen {time}",
+    "yesterdayAt": "Gisteren {time}",
+    "today": "Vandaag",
+    "tomorrow": "Morgen",
+    "yesterday": "Gisteren"
   },
   "status": {
     "connecting": "Verbinden…",
@@ -33,7 +40,8 @@
     "power": "Verbruik",
     "dashboard": "Dashboard",
     "energyFlow": "Energie",
-    "timeline": "Vandaag thuis"
+    "timeline": "Vandaag thuis",
+    "homeStatus": "Status van het huis"
   },
   "empty": {
     "connect": "Verbind Home Assistant in de instellingen van deze widget om te beginnen.",
@@ -219,8 +227,10 @@
     "clear": "Veilig",
     "batteryLow": "Laag",
     "batteryNormal": "Normaal",
-    "online": "Online",
-    "offline": "Offline",
+    "connected": "Verbonden",
+    "disconnected": "Niet verbonden",
+    "charging": "Laadt op",
+    "notCharging": "Laadt niet op",
     "plugged": "Aangesloten",
     "unplugged": "Losgekoppeld",
     "problem": "Probleem",
@@ -274,7 +284,18 @@
     "raise": "Hoger",
     "lower": "Lager",
     "todayRange": "Vandaag {range}",
-    "tapToRun": "Tik om te starten"
+    "tapToRun": "Tik om te starten",
+    "oneOpen": "{name} open",
+    "manyOpen": "{count} open",
+    "oneLightOn": "{name} aan",
+    "manyLightsOn": "{count} lampen aan",
+    "oneBatteryLow": "1 batterij bijna leeg",
+    "manyBatteriesLow": "{count} batterijen bijna leeg",
+    "holdToTurnOff": "Vasthouden om uit te zetten",
+    "lightsOff": "Lampen uitzetten",
+    "oneLight": "1 lamp aan",
+    "allQuiet": "Alles rustig",
+    "notResponding": "{count} reageert niet"
   },
   "timeline": {
     "activeNow": "nu actief",
@@ -364,5 +385,14 @@
       "neutral": "Neutraal",
       "daylight": "Daglicht"
     }
+  },
+  "attention": {
+    "allGood": "Alles ziet er goed uit",
+    "oneThing": "1 ding om te controleren",
+    "manyThings": "{count} dingen om te controleren",
+    "cantCheck": "Kan het huis nu niet controleren",
+    "cantCheckOne": "Kan {name} niet controleren",
+    "cantCheckMany": "Kan {count} deuren, sloten of alarmen niet controleren",
+    "nothingToWatch": "Nog niets om op te letten. Deuren, sloten, rook- en lekmelders en batterijen uit Home Assistant verschijnen hier vanzelf."
   }
 }

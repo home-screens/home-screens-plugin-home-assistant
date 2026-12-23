@@ -8,6 +8,7 @@ import type { HAStateObject, HAButtonTone, HARuleOperator, HAAlertRule, HALookRu
 import { entityDomain } from './types';
 import { isIconName, ruleIcon, type IconRef } from './icons';
 import { TONE_ORDER } from './buttons';
+import { batteryLevel, batteryTone, type BatteryTone } from './batteries';
 import { DEFAULT_THEME, type Theme } from './theme';
 
 // ── Operators ───────────────────────────────────────────────────────────────
@@ -157,6 +158,9 @@ function normalizeRuleBase(
  *  never 'default' — "keep the normal tone" is expressed as absent. */
 export interface ResolvedLook {
   tone?: Exclude<HAButtonTone, 'default'>;
+  /** A color for the icon alone, leaving the value and the card surface as
+   *  they are. Only read when there is no `tone`. */
+  iconTone?: Exclude<HAButtonTone, 'default'>;
   /** Undefined keeps the normal icon; null deliberately hides it. */
   icon?: IconRef | null;
   /** Undefined keeps the normal value; an empty string deliberately hides it. */
@@ -174,6 +178,14 @@ export function lookAccent(
   look: ResolvedLook | undefined, theme: Theme = DEFAULT_THEME,
 ): string | undefined {
   return look?.tone ? theme.buttonTone[look.tone].accent : undefined;
+}
+
+/** Color for a look's icon: its tone, else its icon-only tone. */
+export function lookIconAccent(
+  look: ResolvedLook | undefined, theme: Theme = DEFAULT_THEME,
+): string | undefined {
+  const tone = look?.tone ?? look?.iconTone;
+  return tone ? theme.buttonTone[tone].accent : undefined;
 }
 
 /**
@@ -256,6 +268,20 @@ export function defaultTone(
   }
 }
 
+const BATTERY_ICON_TONE: Record<BatteryTone, Exclude<HAButtonTone, 'default'>> = {
+  low: 'red', warn: 'amber', ok: 'green',
+};
+
+/** The icon-only tone an entity earns. Batteries are always at some level, so
+ *  a full `defaultTone` would turn every healthy one into a green card. The
+ *  cutoffs are the batteries view's own. */
+export function defaultIconTone(
+  state: HAStateObject,
+): Exclude<HAButtonTone, 'default'> | undefined {
+  const level = batteryLevel(state);
+  return level === null ? undefined : BATTERY_ICON_TONE[batteryTone(level)];
+}
+
 /**
  * The look resolver a view uses, or undefined when nothing can change any
  * entity's look (the hot path then skips the lookup entirely). Configured
@@ -270,9 +296,10 @@ export function makeLookResolver(
   return (s) => {
     const look = resolveLook(rules, s);
     if (look?.tone) return look;
-    const auto = defaultTone(s);
-    if (!auto) return look;
-    return look ? { ...look, tone: auto } : { tone: auto };
+    const tone = defaultTone(s);
+    if (tone) return { ...look, tone };
+    const iconTone = defaultIconTone(s);
+    return iconTone ? { ...look, iconTone } : look;
   };
 }
 

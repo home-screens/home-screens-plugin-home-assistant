@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { entityStateSummary, formatValue, possibleRawStates, isAlertState, formatClock, clockFormatter } from './utils';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { entityStateSummary, formatValue, possibleRawStates, isAlertState, formatClock, clockFormatter, formatMoment } from './utils';
 import type { HAStateObject } from './types';
 
 function stub(entityId: string, state = 'on', attributes: Record<string, unknown> = {}): HAStateObject {
@@ -46,6 +46,22 @@ describe('possibleRawStates', () => {
 });
 
 describe('formatValue', () => {
+  it('keeps the decimals of a price per unit', () => {
+    const price = (state: string, unit: string) => formatValue(
+      stub('sensor.price', state, { unit_of_measurement: unit }));
+    expect(price('2.978', 'DKK/kWh')).toBe('2.978 DKK/kWh');
+    expect(price('-0.0214', '€/kWh')).toBe('-0.021 €/kWh');
+    expect(price('28.456', 'ct/kWh')).toBe('28.46 ct/kWh');
+    expect(price('1.799', '€/L')).toBe('1.799 €/L');
+    expect(price('120.55', 'øre/kWh')).toMatch(/^120\.[56] øre\/kWh$/);
+  });
+
+  it('leaves speeds, flows and concentrations at one decimal', () => {
+    for (const unit of ['km/h', 'BTU/h', 'm/s', 'L/min', 'µg/m³', 'gCO2eq/kWh', 'W/m²']) {
+      expect(formatValue(stub('sensor.x', '2.978', { unit_of_measurement: unit }))).toBe(`3.0 ${unit}`);
+    }
+  });
+
   // The hero views and the status board format through here while the card
   // calls vacuumStateLabel directly, so the same robot used to read "Error"
   // on one surface and "Needs help" on the other.
@@ -158,5 +174,51 @@ describe('formatClock', () => {
     expect(clockFormatter('time', 'UTC', 'en-US')).toBe(clockFormatter('time', 'UTC', 'en-US'));
     expect(clockFormatter('time', 'UTC', 'en-US')).not.toBe(clockFormatter('date', 'UTC', 'en-US'));
     expect(clockFormatter('time', 'UTC', 'en-US')).not.toBe(clockFormatter('time', 'America/Chicago', 'en-US'));
+  });
+});
+
+describe('formatMoment', () => {
+  // 11:30 PM on Thursday, December 17 in Chicago; already the 18th in UTC.
+  const NOW = Date.parse('2026-12-18T05:30:00Z');
+  const at = (state: string, device_class = 'timestamp', entity_id = 'sensor.washer_done') => (
+    formatMoment({
+      entity_id, state, attributes: { device_class }, last_changed: '', last_updated: '',
+    }, NOW));
+
+  beforeEach(() => {
+    vi.stubGlobal('window', { __HS_SDK__: { getHostSettings: () => ({ timezone: 'America/Chicago' }) } });
+    vi.stubGlobal('navigator', { language: 'en-US' });
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  // Newer ICU puts a narrow no-break space before AM/PM.
+  const plain = (s: string | null) => s?.replace(/\u202f/g, ' ');
+
+  it('counts minutes within the hour, both ways', () => {
+    expect(at('2026-12-18T06:05:00+00:00')).toBe('in 35 min');
+    expect(at('2026-12-18T05:30:20+00:00')).toBe('in 1 min');
+    expect(at('2026-12-18T05:18:00.123456+00:00')).toBe('11m ago');
+  });
+  it('names the day in the display time zone, not in UTC', () => {
+    expect(plain(at('2026-12-18T01:00:00+00:00'))).toBe('Today 7:00 PM');
+    expect(plain(at('2026-12-18T13:00:00+00:00'))).toBe('Tomorrow 7:00 AM');
+    expect(plain(at('2026-12-17T01:00:00+00:00'))).toBe('Yesterday 7:00 PM');
+    expect(plain(at('2026-12-21T13:00:00Z'))).toBe('Mon 7:00 AM');
+    expect(at('2026-12-01T13:00:00Z')).toBe('Dec 1');
+    expect(at('2027-01-12T13:00:00Z')).toBe('Jan 12, 2027');
+  });
+  it('does not shift an all-day date to the day before', () => {
+    expect(at('2026-12-17', 'date')).toBe('Today');
+    expect(at('2026-12-18', 'date')).toBe('Tomorrow');
+    expect(at('2026-12-16', 'date')).toBe('Yesterday');
+    expect(at('2026-12-21', 'date')).toBe('Monday');
+    expect(at('2026-12-29', 'date')).toBe('Dec 29');
+    expect(at('2027-01-01', 'date')).toBe('Jan 1, 2027');
+  });
+  it('leaves everything else alone', () => {
+    expect(at('2026-12-18', '')).toBeNull(); // a version number, say
+    expect(at('2026-13-45', 'date')).toBeNull();
+    expect(at('unknown')).toBeNull();
+    expect(at('42', '')).toBeNull();
   });
 });

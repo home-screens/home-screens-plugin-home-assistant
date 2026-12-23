@@ -12,7 +12,14 @@
     "daysAgo": "{count}d ago",
     "minutes": "{count}m",
     "hours": "{count}h",
-    "days": "{count}d"
+    "days": "{count}d",
+    "inMinutes": "in {count} min",
+    "todayAt": "Today {time}",
+    "tomorrowAt": "Tomorrow {time}",
+    "yesterdayAt": "Yesterday {time}",
+    "today": "Today",
+    "tomorrow": "Tomorrow",
+    "yesterday": "Yesterday"
   },
   "status": {
     "connecting": "Connecting…",
@@ -33,7 +40,8 @@
     "power": "Power",
     "dashboard": "Dashboard",
     "energyFlow": "Energy",
-    "timeline": "Today at home"
+    "timeline": "Today at home",
+    "homeStatus": "Home status"
   },
   "empty": {
     "connect": "Connect Home Assistant in this widget's settings to get started.",
@@ -219,8 +227,10 @@
     "clear": "Clear",
     "batteryLow": "Low",
     "batteryNormal": "Normal",
-    "online": "Online",
-    "offline": "Offline",
+    "connected": "Connected",
+    "disconnected": "Disconnected",
+    "charging": "Charging",
+    "notCharging": "Not charging",
     "plugged": "Plugged",
     "unplugged": "Unplugged",
     "problem": "Problem",
@@ -274,7 +284,18 @@
     "raise": "Raise",
     "lower": "Lower",
     "todayRange": "Today {range}",
-    "tapToRun": "Tap to run"
+    "tapToRun": "Tap to run",
+    "oneOpen": "{name} open",
+    "manyOpen": "{count} open",
+    "oneLightOn": "{name} on",
+    "manyLightsOn": "{count} lights on",
+    "oneBatteryLow": "1 battery low",
+    "manyBatteriesLow": "{count} batteries low",
+    "holdToTurnOff": "Hold to turn off",
+    "lightsOff": "Turn off the lights",
+    "oneLight": "1 light on",
+    "allQuiet": "All quiet",
+    "notResponding": "{count} not responding"
   },
   "timeline": {
     "activeNow": "active now",
@@ -364,5 +385,14 @@
       "neutral": "Neutral",
       "daylight": "Daylight"
     }
+  },
+  "attention": {
+    "allGood": "Everything looks good",
+    "oneThing": "1 thing to check",
+    "manyThings": "{count} things to check",
+    "cantCheck": "Can't check the house right now",
+    "cantCheckOne": "Can't check {name}",
+    "cantCheckMany": "Can't check {count} doors, locks, or alarms",
+    "nothingToWatch": "Nothing to watch yet. Doors, locks, smoke and leak alarms, and batteries in Home Assistant show up here on their own."
   }
 }

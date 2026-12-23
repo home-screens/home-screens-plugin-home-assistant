@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fetchEntityRefs, fetchHistory, fetchTimeline, PLUGIN_ID } from './api';
+import { fetchEntityRefs, fetchHome, fetchHistory, fetchTimeline, PLUGIN_ID } from './api';
 import { HISTORY_TTL_MS } from './history';
 import { TIMELINE_TTL_MS } from './timeline';
 
@@ -203,5 +203,23 @@ describe('fetchTimeline', () => {
     pluginFetch.mockResolvedValue(new Response('', { status: 502 }));
     await expect(fetchTimeline('http://ha:8123', ['light.a']))
       .rejects.toThrow('Failed to fetch timeline: 502');
+  });
+});
+
+describe('fetchHome', () => {
+  it('returns areas by name and the hidden entities', async () => {
+    pluginFetch.mockResolvedValue(new Response(JSON.stringify({
+      areas: [{ area_id: 'l', name: 'Living', entities: ['light.c', 'light.b'], on: [0, 0] }, { area_id: 'k', name: 'Kitchen', entities: ['light.a', 'light.b', 'light.t'], on: [1, 0, -1] }],
+      hidden: ['light.b'],
+    })));
+    const home = await fetchHome('http://ha:8123');
+    expect(home.areas.map((a) => a.name)).toEqual(['Kitchen', 'Living']);
+    expect(home.hidden).toEqual(['light.b']);
+    expect(home.devices).toEqual([['light.c', 'light.b'], ['light.a']]);
+    expect(home.areas[0]).toEqual({ area_id: 'k', name: 'Kitchen', entities: ['light.a', 'light.b', 'light.t'] });
+  });
+  it('rejects anything that is not that shape', async () => {
+    pluginFetch.mockResolvedValue(new Response('[]'));
+    await expect(fetchHome('http://ha:8123')).rejects.toThrow('unexpected shape');
   });
 });

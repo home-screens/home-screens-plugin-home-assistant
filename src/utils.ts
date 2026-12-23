@@ -78,6 +78,9 @@ export function formatValue(s: HAStateObject): string {
     return `${num.toFixed(precision)}${unit.startsWith('°') ? '' : ' '}${unit}`;
   }
 
+  const moment = formatMoment(s);
+  if (moment !== null) return moment;
+
   // Domain-specific friendly states
   if (domain === 'binary_sensor') {
     return formatBinarySensor(state, attributes.device_class as string | undefined);
@@ -151,7 +154,13 @@ export function precisionFor(s: HAStateObject, sample: number): number {
     : pickDefaultPrecision(sample, s.attributes.unit_of_measurement ?? '');
 }
 
+/** Money per something: `DKK/kWh`, `€/L`, `ct/kWh`. Not `km/h`, `BTU/h` or
+ *  `gCO2eq/kWh`. */
+const PRICE_UNIT = /^(?:(?!BTU)[A-Z]{3}|\p{Sc}|ct|cents?|kr\.?|[øö]re)\s*\/\s*\S/u;
+
 export function pickDefaultPrecision(n: number, unit: string): number {
+  // A price per unit lives in its decimals: 2.978 and 3.021 are not both 3.0.
+  if (PRICE_UNIT.test(unit)) return Math.abs(n) < 10 ? 3 : Math.abs(n) < 100 ? 2 : 1;
   // Whole-number units get 0 decimals; temperatures and percents can have 1.
   if (unit === '%') return 0;
   if (unit.startsWith('°')) return Math.abs(n) >= 100 ? 0 : 1;
@@ -181,7 +190,9 @@ function formatBinarySensor(state: string, deviceClass?: string): string {
     case 'battery':
       return on ? tr('binary.batteryLow', 'Low') : tr('binary.batteryNormal', 'Normal');
     case 'connectivity':
-      return on ? tr('binary.online', 'Online') : tr('binary.offline', 'Offline');
+      return on ? tr('binary.connected', 'Connected') : tr('binary.disconnected', 'Disconnected');
+    case 'battery_charging':
+      return on ? tr('binary.charging', 'Charging') : tr('binary.notCharging', 'Not charging');
     case 'plug':
       return on ? tr('binary.plugged', 'Plugged') : tr('binary.unplugged', 'Unplugged');
     case 'power':
@@ -244,15 +255,21 @@ export function capitalize(s: string): string {
 
 /** The shapes the views print a moment in: the feed's "2:40 PM", the
  *  dashboard's "Thursday, August 21", a forecast's "Fri", a tick's "3 AM",
- *  and the 24-hour "HH:MM" hourTicks probes the host's day with. */
-export type ClockShape = 'time' | 'date' | 'weekday' | 'hour' | 'hourMinute24';
+ *  the 24-hour "HH:MM" hourTicks probes the host's day with, and the numeric
+ *  parts dayNumber reads a calendar day from. */
+export type ClockShape = 'time' | 'date' | 'weekday' | 'weekdayLong' | 'day' | 'dayYear'
+  | 'hour' | 'hourMinute24' | 'isoDay';
 
 const CLOCK_SHAPES: Record<ClockShape, Intl.DateTimeFormatOptions> = {
   time: { hour: 'numeric', minute: '2-digit' },
   date: { weekday: 'long', month: 'long', day: 'numeric' },
   weekday: { weekday: 'short' },
+  weekdayLong: { weekday: 'long' },
+  day: { month: 'short', day: 'numeric' },
+  dayYear: { month: 'short', day: 'numeric', year: 'numeric' },
   hour: { hour: 'numeric' },
   hourMinute24: { hour: 'numeric', minute: 'numeric', hour12: false },
+  isoDay: { year: 'numeric', month: 'numeric', day: 'numeric' },
 };
 
 /** One formatter per shape, zone, and locale. Building an Intl formatter is
@@ -277,6 +294,81 @@ export function formatClock(
   return clockFormatter(opts.shape ?? 'time', timeZone, opts.locale).format(new Date(ms));
 }
 
+// ── Moments: states that are a date or a time ──────────────────────────────
+
+const TIMESTAMP = /^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:?\d\d)$/;
+const DATE_ONLY = /^(\d{4})-(\d\d)-(\d\d)$/;
+const DAY_MS = 86_400_000;
+
+/** True when this entity's state is a date or a time, so its text changes as
+ *  the clock moves even though the state does not. */
+export function isMoment(s: HAStateObject): boolean {
+  return TIMESTAMP.test(s.state) || isDateOnly(s);
+}
+
+/** Only where Home Assistant says it is a date: a text sensor may hold
+ *  something that merely looks like one (a firmware version). */
+function isDateOnly(s: HAStateObject): boolean {
+  const domain = entityDomain(s.entity_id);
+  return (s.attributes.device_class === 'date' || domain === 'date' || domain === 'input_datetime')
+    && DATE_ONLY.test(s.state);
+}
+
+/** A calendar day as a count of days, so two of them subtract cleanly across
+ *  a clock change. */
+function dayNumber(ms: number, timeZone?: string): number {
+  const parts = clockFormatter('isoDay', timeZone, 'en-US').formatToParts(new Date(ms));
+  const part = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+  return Date.UTC(part('year'), part('month') - 1, part('day')) / DAY_MS;
+}
+
+/**
+ * A timestamp or date state in family words: "in 35 min", "Today 6:40 PM",
+ * "Fri 7:00 AM", "Jan 12". Null when the state is neither.
+ */
+export function formatMoment(s: HAStateObject, now = Date.now()): string | null {
+  if (TIMESTAMP.test(s.state)) return formatTimestamp(Date.parse(s.state), now);
+  if (isDateOnly(s)) return formatDateOnly(Date.parse(s.state), now);
+  return null;
+}
+
+function formatTimestamp(at: number, now: number): string | null {
+  if (Number.isNaN(at)) return null;
+  const timeZone = hostTimezone();
+  const ahead = at - now;
+  if (ahead > 0 && ahead < 60 * 60_000) {
+    return tr('time.inMinutes', 'in {count} min', { count: Math.ceil(ahead / 60_000) });
+  }
+  if (ahead <= 0 && ahead > -60 * 60_000) return relativeTime(new Date(at).toISOString(), now);
+
+  const time = formatClock(at, timeZone);
+  const days = dayNumber(at, timeZone) - dayNumber(now, timeZone);
+  if (days === 0) return tr('time.todayAt', 'Today {time}', { time });
+  if (days === 1) return tr('time.tomorrowAt', 'Tomorrow {time}', { time });
+  if (days === -1) return tr('time.yesterdayAt', 'Yesterday {time}', { time });
+  if (days > 1 && days < 7) return `${formatClock(at, timeZone, { shape: 'weekday' })} ${time}`;
+  return calendarDay(at, now, timeZone, timeZone);
+}
+
+/** A date with no time belongs to no zone. It is read and printed in UTC, or
+ *  "2026-12-24" would land on the 23rd anywhere west of Greenwich. */
+function formatDateOnly(at: number, now: number): string | null {
+  if (Number.isNaN(at)) return null;
+  const days = at / DAY_MS - dayNumber(now, hostTimezone());
+  if (days === 0) return tr('time.today', 'Today');
+  if (days === 1) return tr('time.tomorrow', 'Tomorrow');
+  if (days === -1) return tr('time.yesterday', 'Yesterday');
+  if (days > 1 && days < 7) return formatClock(at, 'UTC', { shape: 'weekdayLong' });
+  return calendarDay(at, now, 'UTC', hostTimezone());
+}
+
+/** "Jan 12", with the year only when it is not this one. */
+function calendarDay(at: number, now: number, atZone?: string, nowZone?: string): string {
+  const year = (ms: number, zone?: string) => new Date(dayNumber(ms, zone) * DAY_MS).getUTCFullYear();
+  const sameYear = year(at, atZone) === year(now, nowZone);
+  return formatClock(at, atZone, { shape: sameYear ? 'day' : 'dayYear' });
+}
+
 export function relativeTime(iso: string, now = Date.now()): string {
   const t = Date.parse(iso);
   if (Number.isNaN(t)) return '';
@@ -293,6 +385,32 @@ export function relativeTime(iso: string, now = Date.now()): string {
   return new Date(t).toLocaleDateString(undefined, {
     month: 'short', day: 'numeric', timeZone: hostTimezone(),
   });
+}
+
+/** "for 12m" / "just now" — how long the state has been what it is. */
+export function forDuration(iso: string, now = Date.now()): string {
+  const { unit, count } = durationSince(iso, now);
+  if (unit === 'none') return '';
+  if (unit === 'justNow') return tr('time.justNow', 'just now');
+  if (unit === 'minutes') return tr('alerts.forMinutes', 'for {count}m', { count });
+  if (unit === 'hours') return tr('alerts.forHours', 'for {count}h', { count });
+  return tr('alerts.forDays', 'for {count}d', { count });
+}
+
+/** How long ago `iso` was, as a unit and a count — the choice of unit, with
+ *  no wording attached, so forDuration and the alert pill's bare form can't drift apart. */
+export function durationSince(iso: string, now: number): {
+  unit: 'none' | 'justNow' | 'minutes' | 'hours' | 'days'; count: number;
+} {
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return { unit: 'none', count: 0 };
+  const sec = Math.floor(Math.max(0, now - t) / 1000);
+  if (sec < 60) return { unit: 'justNow', count: 0 };
+  const min = Math.floor(sec / 60);
+  if (min < 60) return { unit: 'minutes', count: min };
+  const hr = Math.floor(min / 60);
+  if (hr < 24) return { unit: 'hours', count: hr };
+  return { unit: 'days', count: Math.floor(hr / 24) };
 }
 
 export function isActiveState(s: HAStateObject): boolean {

@@ -4,12 +4,12 @@
 // Cache keys are versioned so that a plugin update that changes data shape
 // doesn't collide with stale blobs from the previous version.
 
-import type { HAStateObject, HAArea } from './types';
+import type { HAStateObject, HAHome } from './types';
 import type { HistorySeries } from './history';
 
 const VERSION = 'v2';
 const STATES_KEY = (haUrl: string) => `ha:${VERSION}:states:${haUrl}`;
-const AREAS_KEY = (haUrl: string) => `ha:${VERSION}:areas:${haUrl}`;
+const HOME_KEY = (haUrl: string) => `ha:${VERSION}:home:${haUrl}`;
 const HISTORY_KEY = (haUrl: string, idsKey: string) => `ha:${VERSION}:history:${haUrl}:${idsKey}`;
 
 interface Cached<T> {
@@ -52,12 +52,12 @@ export function setCachedStates(haUrl: string, states: HAStateObject[], ttlMs: n
   setWithTTL(STATES_KEY(haUrl), states, ttlMs);
 }
 
-export function getCachedAreas(haUrl: string): HAArea[] | null {
-  return getWithTTL<HAArea[]>(AREAS_KEY(haUrl));
+export function getCachedHome(haUrl: string): HAHome | null {
+  return getWithTTL<HAHome>(HOME_KEY(haUrl));
 }
 
-export function setCachedAreas(haUrl: string, areas: HAArea[], ttlMs: number): void {
-  setWithTTL(AREAS_KEY(haUrl), areas, ttlMs);
+export function setCachedHome(haUrl: string, home: HAHome, ttlMs: number): void {
+  setWithTTL(HOME_KEY(haUrl), home, ttlMs);
 }
 
 /** Sparkline history, keyed by the sorted entity-id list so modules watching

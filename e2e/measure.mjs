@@ -12,6 +12,10 @@
 // measuring; --light styles the module for a light wallpaper (dark text on a
 // near-white surface), which is the check that nothing is hardcoded white;
 // --hero turns on the dashboard's at-a-glance column;
+// --pictures swaps in entities with their own pictures, batteries at each
+// color, and a price;
+// --moments swaps in the dates and times;
+// --auto picks nothing, so the dashboard fills itself from the areas;
 // --history turns on the 24-hour charts, which are the only markup that draws
 // its own colors and so the part --light most needs to reach; --shot writes
 // e2e/.tmp/<name>-<fontSize>.png for each case.
@@ -87,10 +91,21 @@ const ICON_ENTITIES = [
   'binary_sensor.co_alarm', 'binary_sensor.guest_mode', 'calendar.family', 'input_text.note',
 ];
 
+const PICTURE_ENTITIES = [
+  'sensor.garden_waste', 'sensor.broken_picture', 'sensor.phone_battery', 'sensor.car_battery',
+  'sensor.door_sensor_battery', 'sensor.power_price', 'device_tracker.family_car',
+];
+
+const MOMENT_ENTITIES = ['sensor.washer_done', 'sensor.next_alarm', 'sensor.last_restart', 'sensor.bin_day'];
+
 const CONFIG = {
   view,
   haUrl: 'http://ha.test:8123',
-  entities: process.argv.includes('--icons') ? ICON_ENTITIES : ENTITIES[view] ?? ENTITIES.default,
+  entities: process.argv.includes('--icons') ? ICON_ENTITIES
+    : process.argv.includes('--pictures') ? PICTURE_ENTITIES
+      : process.argv.includes('--moments') ? MOMENT_ENTITIES
+        : process.argv.includes('--auto') ? []
+          : ENTITIES[view] ?? ENTITIES.default,
   refreshInterval: 30,
   showHeader: true,
   columns: 2,
@@ -212,6 +227,15 @@ await page.addInitScript((now) => {
 }, MOCK_NOW);
 page.on('console', (m) => { if (m.type() === 'error') console.log('  [console error]', m.text()); });
 page.on('pageerror', (e) => console.log('  [page error]', e.message));
+
+await page.route('http://ha.test:8123/waste/img/*', (route) => (
+  route.request().url().endsWith('/garden.svg')
+    ? route.fulfill({
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><path fill="#1b6b35" d="M0 0h40v40H0z"/><path fill="#fff" d="M20 6c9 8 9 18 0 26-9-8-9-18 0-26z"/></svg>',
+    })
+    : route.fulfill({ status: 404 })
+));
 
 const results = [];
 for (const kase of CASES) {

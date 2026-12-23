@@ -23,6 +23,7 @@ import type { HAStateObject, HAView } from './types';
 import { entityDomain } from './types';
 import { isPowerSensor } from './power';
 import { batteryLevel } from './batteries';
+import { watchKind } from './attention';
 
 export interface ViewEntitySpec {
   /** Entities this view can render. */
@@ -64,13 +65,17 @@ export const VIEW_ENTITIES: Record<HAView, ViewEntitySpec> = {
     accepts: inDomain('sensor'), prefers: isPowerSensor,
     label: 'Sensors', max: 1,
   },
-  // The three self-sourced views. Nothing in the editor browses entities for
+  // The self-sourced views. Nothing in the editor browses entities for
   // them (batteries scans every state for a battery level; buttons and alerts
-  // have their own row editors), but the table answers for all twelve views
+  // have their own row editors), but the table answers for every view
   // so adding one cannot skip the question.
   batteries: {
     accepts: (s) => batteryLevel(s) !== null,
     label: 'Battery sensors', max: 'many',
+  },
+  'home-status': {
+    accepts: (s) => watchKind(s) !== null,
+    label: 'Doors, locks, alarms, and batteries', max: 'many',
   },
   buttons: { accepts: ANYTHING, max: 'many' },
   alerts: { accepts: ANYTHING, max: 'many' },

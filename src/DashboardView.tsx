@@ -12,40 +12,46 @@ import { EmptyState, type ViewProps } from './views';
 import { Chip } from './cards';
 import {
   groupByArea, sectionStats, partitionHero, lockSummary, peopleSummary,
-  houseClimate, tileTone, tileStateLine, dailyForecast,
-  initials, formatDegrees, type DashboardSection, type TileTone,
+  houseClimate, alarmSummary, lightsOn, lowBatteries, openings, nameInRoom, roomStates, tileTone, tileStateLine, dailyForecast,
+  initials, foldBulbs, lightsToTurnOff, formatDegrees, lightsNotResponding, type DashboardSection, type TileTone,
 } from './dashboard';
 import {
-  friendlyName, formatValue, formatHistoryRange, formatMeasurement, weatherLabel, formatClock,
+  alarmStateLabel, friendlyName, formatValue, formatHistoryRange, formatMeasurement, weatherLabel, formatClock,
 } from './utils';
 import { Icon, iconFor, type IconName } from './icons';
-import { lookAccent, type ResolvedLook } from './rules';
+import { EntityIcon, EntityPicture, useEntityIconPicture } from './EntityIcon';
+import { lookAccent, lookIconAccent, type ResolvedLook } from './rules';
 import { safeEntityPicture, pictureBackground } from './artwork';
 import { sparkPaths, isHistoryEligible, type HistorySeries } from './history';
 import { powerAverage } from './power';
 import {
-  useEntityPress, usePendingSteps, useReleaseCommit, fractionFromX, exceedsSlop, HOLD_TO_RUN_MS,
+  SheetFrame, useEntityPress, useLongPress, usePendingSteps, useReleaseCommit, fractionFromX, exceedsSlop, HOLD_TO_RUN_MS,
 } from './controls';
 import { entityInteraction, NO_INTERACTION } from './interaction';
 import { brightnessPct, brightnessFromFraction } from './light';
 import { setpointModel, tempStep, tempBounds, stepValue, formatTemp, setTemperaturePayload } from './climate';
 import { hostTimezone } from './settings';
 import { fetchForecast, FORECAST_POLL_MS } from './api';
+import { useMinuteClock } from './hooks';
 import { tr } from './i18n';
+import { collectAttention } from './attention';
 import { useScale } from './scale';
 import { useTheme, withAlpha, type Theme } from './theme';
 
 // ── View ────────────────────────────────────────────────────────────────────
 
 export function DashboardView(props: ViewProps) {
+  const [openRoom, setOpenRoom] = React.useState<string | null>(null);
+  const closeRoom = React.useCallback(() => setOpenRoom(null), []);
   const { states, config, areas } = props;
   const u = useScale();
   const t = useTheme();
   const cols = Math.max(1, Math.min(4, config.columns ?? 2));
 
   const hero = config.heroColumn ? partitionHero(states) : null;
-  const roomStates = hero ? hero.rest : states;
-  const sections = groupByArea(roomStates, areas, config.area);
+  const sections = groupByArea(
+    roomStates(hero ? hero.rest : states, areas, config.entities.length === 0),
+    areas, config.area);
   const areaName = config.area && areas
     ? areas.find((a) => a.area_id === config.area)?.name ?? null
     : null;
@@ -57,14 +63,19 @@ export function DashboardView(props: ViewProps) {
     return <EmptyState message={tr('empty.pickEntities', 'No entities selected yet. Pick some in the module config.')} />;
   }
 
-  return (
+  // Looked up fresh each time, so the open room follows the polls and closes
+  // itself if the room goes away.
+  const roomTiles = config.roomTiles && !config.area;
+  const opened = roomTiles ? sections.find((s) => s.title != null && s.title === openRoom) : undefined;
+
+  return (<>
     <div style={{
       height: '100%', overflowY: 'auto', boxSizing: 'border-box',
       padding: `${u(12)}px ${u(14)}px ${u(16)}px`,
       display: 'flex', flexDirection: 'column', gap: u(14),
       color: t.fg(0.85),
     }}>
-      <TopStrip states={states} title={areaName ?? tr('dashboard.home', 'Home')} haUrl={config.haUrl}
+      <TopStrip states={states} summary={props.summary ?? states} onLightsOff={props.onLightsOff} title={areaName ?? tr('dashboard.home', 'Home')} haUrl={config.haUrl}
         // The column already shows the weather and the people; repeating
         // them as chips would say the same thing twice on one screen.
         hideClimate={hero?.weather != null} hidePeople={(hero?.people.length ?? 0) > 0} />
@@ -89,43 +100,35 @@ export function DashboardView(props: ViewProps) {
           display: 'grid', gridTemplateColumns: `repeat(${Math.min(cols, Math.max(1, sections.length))}, minmax(0, 1fr))`,
           gap: `${u(18)}px ${u(20)}px`, alignContent: 'start',
         }}>
-          {sections.map((section) => (
+          {sections.map((section) => (roomTiles && section.title != null ? (
+            <RoomTile key={section.title} section={section} onLightsOff={props.onLightsOff}
+              onOpen={() => setOpenRoom(section.title)} />
+          ) : (
             <Section key={section.title ?? '__other'} section={section} {...props} />
-          ))}
+          )))}
         </div>
       </div>
     </div>
-  );
+    {opened && <RoomSheet section={opened} onClose={closeRoom} {...props} />}
+  </>);
 }
 
 // ── Top strip ───────────────────────────────────────────────────────────────
 
-/** The clock that re-renders on the minute. Armed to the next minute
- *  boundary rather than every 60 s from mount, so the minute flips when the
- *  real one does. */
-function useMinuteClock(): number {
-  const [now, setNow] = React.useState(() => Date.now());
-  React.useEffect(() => {
-    let id = 0;
-    const arm = () => {
-      const ms = 60_000 - (Date.now() % 60_000);
-      id = window.setTimeout(() => { setNow(Date.now()); arm(); }, ms);
-    };
-    arm();
-    return () => clearTimeout(id);
-  }, []);
-  return now;
-}
-
-function TopStrip({ states, title, haUrl, hideClimate, hidePeople }: {
-  states: HAStateObject[]; title: string; haUrl: string; hideClimate: boolean; hidePeople: boolean;
+function TopStrip({ states, summary, onLightsOff, title, haUrl, hideClimate, hidePeople }: {
+  states: HAStateObject[]; summary: HAStateObject[]; onLightsOff?: ViewProps['onLightsOff'];
+  title: string; haUrl: string; hideClimate: boolean; hidePeople: boolean;
 }) {
   const u = useScale();
   const t = useTheme();
   const now = useMinuteClock();
   const climate = houseClimate(states);
   const people = peopleSummary(states);
-  const locks = lockSummary(states);
+  const locks = lockSummary(summary);
+  const open = openings(summary);
+  const alarm = alarmSummary(summary);
+  const lights = lightsOn(summary);
+  const batteries = lowBatteries(summary);
   return (
     <div style={{
       display: 'flex', alignItems: 'center', justifyContent: 'space-between',
@@ -137,7 +140,7 @@ function TopStrip({ states, title, haUrl, hideClimate, hidePeople }: {
           {formatClock(now, hostTimezone(), { shape: 'date' })} · {formatClock(now, hostTimezone())}
         </span>
       </div>
-      <div style={{ display: 'flex', gap: u(6), flexWrap: 'wrap' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: u(6), flexWrap: 'wrap' }}>
         {!hideClimate && climate.temperature && (
           <Chip><Icon name="thermometer" size={u(13)} style={{ color: t.accent.red.base }} />{climate.temperature}</Chip>
         )}
@@ -167,8 +170,121 @@ function TopStrip({ states, title, haUrl, hideClimate, hidePeople }: {
               : tr('dashboard.manyUnlocked', '{count} doors unlocked', { count: locks.names.length })}
           </Chip>
         )}
+        {open.length > 0 && (
+          <Chip>
+            <Icon name={iconFor(open[0])} size={u(13)} style={{ color: t.accent.amber.base }} />
+            {open.length === 1
+              ? tr('dashboard.oneOpen', '{name} open', { name: friendlyName(open[0]) })
+              : tr('dashboard.manyOpen', '{count} open', { count: open.length })}
+          </Chip>
+        )}
+        {alarm && (
+          <Chip color={alarm.level === 'triggered' ? t.accent.red.loud : undefined}
+            dot={alarm.level === 'triggered' ? t.danger : undefined}>
+            {alarm.level !== 'triggered' && (
+              <Icon name="shield" size={u(13)} style={{
+                color: alarm.level === 'armed' ? t.accent.green.base
+                  : alarm.level === 'changing' ? t.accent.amber.base : t.fg(0.5),
+              }} />
+            )}
+            {alarmStateLabel(alarm.alarm.state)}
+          </Chip>
+        )}
+        {lights.length > 0 && <LightsChip lights={lights} toTurnOff={lightsToTurnOff(summary)} onLightsOff={onLightsOff} />}
+        {batteries > 0 && (
+          <Chip>
+            <Icon name="battery" size={u(13)} style={{ color: t.accent.red.base }} />
+            {batteries === 1
+              ? tr('dashboard.oneBatteryLow', '1 battery low')
+              : tr('dashboard.manyBatteriesLow', '{count} batteries low', { count: batteries })}
+          </Chip>
+        )}
       </div>
     </div>
+  );
+}
+
+/** How long a plain tap on the lights chip explains the hold. */
+const HOLD_HINT_MS = 2_500;
+
+/** "5 lights on". With controls it also turns them all off, behind the same
+ *  one-second hold a garage door asks for: a brush against the strip should
+ *  not put the whole house in the dark. A tap says how. */
+function LightsChip({ lights, toTurnOff, onLightsOff }: {
+  lights: HAStateObject[]; toTurnOff: HAStateObject[]; onLightsOff?: ViewProps['onLightsOff'];
+}) {
+  const u = useScale();
+  const t = useTheme();
+  const [hint, setHint] = React.useState(false);
+  React.useEffect(() => {
+    if (!hint) return undefined;
+    const id = window.setTimeout(() => setHint(false), HOLD_HINT_MS);
+    return () => clearTimeout(id);
+  }, [hint]);
+  const [holding, setHolding] = React.useState(false);
+  const press = useLongPress(
+    () => { setHint(false); onLightsOff?.(toTurnOff); },
+    () => setHint(true),
+    { holdMs: HOLD_TO_RUN_MS, onHoldChange: setHolding },
+  );
+  const label = lights.length === 1
+    ? tr('dashboard.oneLightOn', '{name} on', { name: friendlyName(lights[0]) })
+    : tr('dashboard.manyLightsOn', '{count} lights on', { count: lights.length });
+  const bulb = <Icon name="lightbulb" size={u(13)} style={{ color: t.accent.amber.base }} />;
+  if (!onLightsOff) return <Chip>{bulb}{label}</Chip>;
+  return (
+    <button {...press}
+      // The words change under the pointer and the chip with them. Capturing
+      // keeps a mouse near its edge from "leaving", which would cancel.
+      onPointerDown={(e) => { e.currentTarget.setPointerCapture?.(e.pointerId); press.onPointerDown(e); }}
+      aria-label={`${label}. ${tr('dashboard.holdToTurnOff', 'Hold to turn off')}`} style={{
+      position: 'relative', overflow: 'hidden', isolation: 'isolate',
+      display: 'inline-flex', alignItems: 'center', gap: u(6),
+      minHeight: u.touch(34), padding: `0 ${u(12)}px`, borderRadius: 99,
+      background: withAlpha(t.accent.amber.base, 0.14),
+      border: `1px solid ${withAlpha(t.accent.amber.base, 0.3)}`,
+      font: 'inherit', fontSize: u(12), fontWeight: 500, color: t.fg(0.9),
+      fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap',
+      cursor: 'pointer', touchAction: 'manipulation', userSelect: 'none', WebkitUserSelect: 'none',
+    }}>
+      <span style={{
+        position: 'absolute', top: 0, bottom: 0, left: 0, zIndex: -1,
+        width: holding ? '100%' : '0%',
+        transition: holding ? `width ${HOLD_TO_RUN_MS}ms linear` : 'none',
+        background: withAlpha(t.accent.amber.base, 0.35), pointerEvents: 'none',
+      }} />
+      {bulb}
+      {holding ? tr('buttons.keepHolding', 'Keep holding…')
+        : hint ? tr('dashboard.holdToTurnOff', 'Hold to turn off') : label}
+      <Icon name="power" size={u(13)} style={{ color: t.fg(0.55) }} />
+    </button>
+  );
+}
+
+/** A room's lit bulbs and the switch for all of them. One room is easy to
+ *  put right again, so a tap is enough. */
+function RoomLightsOff({ lights, toTurnOff, onLightsOff, hideCount }: {
+  /** For a tile that already says how many are on. */
+  hideCount?: boolean;
+  lights: HAStateObject[]; toTurnOff: HAStateObject[]; onLightsOff: NonNullable<ViewProps['onLightsOff']>;
+}) {
+  const u = useScale();
+  const t = useTheme();
+  return (
+    <button onClick={(e) => { e.stopPropagation(); onLightsOff(toTurnOff); }}
+      aria-label={tr('dashboard.lightsOff', 'Turn off the lights')}
+      style={{
+        display: 'inline-flex', alignItems: 'center', gap: u(5), flexShrink: 0,
+        minHeight: u.touch(34), padding: `0 ${u(10)}px`, borderRadius: 99,
+        background: withAlpha(t.accent.amber.base, 0.14),
+        border: `1px solid ${withAlpha(t.accent.amber.base, 0.3)}`,
+        font: 'inherit', fontSize: u(11), fontWeight: 500, color: t.fg(0.9),
+        fontVariantNumeric: 'tabular-nums', cursor: 'pointer', touchAction: 'manipulation',
+      }}>
+      <Icon name="lightbulb" size={u(12)} style={{ color: t.accent.amber.base }} />
+      {!hideCount && lights.length}
+      <Icon name="power" size={u(12)} style={{ color: t.fg(0.55) }} />
+    </button>
   );
 }
 
@@ -200,47 +316,194 @@ function Section({ section, ...props }: ViewProps & { section: DashboardSection 
   const u = useScale();
   const t = useTheme();
   const stats = sectionStats(section.entities);
+  const lights = props.onLightsOff ? lightsOn(section.entities) : [];
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: u(8), minWidth: 0 }}>
       {section.title != null && (
         <div style={{
-          display: 'flex', alignItems: 'baseline', justifyContent: 'space-between',
+          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
           gap: u(8), padding: `0 ${u(2)}px`,
+          // Held open for the lights button, so rooms side by side keep their
+          // tiles level and nothing jumps when the last light goes off.
+          minHeight: props.onLightsOff ? u.touch(34) : undefined,
         }}>
           <span style={{
             fontSize: u(15), fontWeight: 600, letterSpacing: '-0.01em', color: t.fg(),
             overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
           }}>{section.title}</span>
           <span style={{
-            display: 'flex', gap: u(9), fontSize: u(11), color: t.fg(0.75),
+            display: 'flex', alignItems: 'center', gap: u(9), fontSize: u(11), color: t.fg(0.75),
             fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', flexShrink: 0,
           }}>
             {stats.temperature && <span>{formatDegrees(Number(stats.temperature.state), stats.temperature)}°</span>}
             {stats.humidity && <span>{Math.round(Number(stats.humidity.state))}%</span>}
             {stats.presence && <span style={{ color: t.accent.green.base }}>{tr('dashboard.presence', 'Motion')}</span>}
+            {lights.length > 0 && props.onLightsOff && (
+              <RoomLightsOff lights={lights} toTurnOff={lightsToTurnOff(section.entities)} onLightsOff={props.onLightsOff} />
+            )}
           </span>
         </div>
       )}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: u(8), alignContent: 'start' }}>
-        {section.entities.map((s) => <Tile key={s.entity_id} state={s} {...props} />)}
+        {tilesOf(section, props.config).map((s) => (
+          <Tile key={s.entity_id} state={s} name={nameInRoom(friendlyName(s), section.title)} {...props} />
+        ))}
       </div>
     </div>
   );
 }
 
+/** The tiles a room draws. Counts still come from everything in it. */
+function tilesOf(section: DashboardSection, config: ViewProps['config']): HAStateObject[] {
+  return config.entities.length === 0 ? foldBulbs(section.entities) : section.entities;
+}
+
+// ── One tile per room ───────────────────────────────────────────────────────
+
+/** Leaks, smoke, locks, and trouble in a room. Open doors have their own
+ *  words, and batteries are for the strip on top. */
+function roomAttention(section: DashboardSection) {
+  const found = collectAttention(section.entities, {
+    openings: true, batteries: false, problems: true, ignore: [], hidden: [],
+  });
+  return { ...found, notices: found.notices.filter((n) => n.kind !== 'opening') };
+}
+
+/** What is going on in a room, in a few words. */
+function useRoomLine(section: DashboardSection): { text: string; color?: string }[] {
+  const t = useTheme();
+  const lights = lightsOn(section.entities);
+  const silent = lightsNotResponding(section.entities);
+  const open = openings(section.entities);
+  const parts: { text: string; color?: string }[] = [];
+  // The tile stands in for tiles that would have turned red, so it says so.
+  const { notices, unreadable } = roomAttention(section);
+  if (notices.length > 2) {
+    parts.push({
+      color: notices[0].danger ? t.accent.red.loud : t.accent.amber.text,
+      text: tr('attention.manyThings', '{count} things to check', { count: notices.length }),
+    });
+  } else {
+    for (const n of notices) {
+      parts.push({
+        color: n.danger ? t.accent.red.loud : t.accent.amber.text,
+        text: `${nameInRoom(n.name, section.title)}: ${n.text}`,
+      });
+    }
+  }
+  if (unreadable.length > 0) {
+    parts.push({ color: t.accent.amber.text, text: unreadable.length === 1
+      ? tr('attention.cantCheckOne', "Can't check {name}", { name: nameInRoom(friendlyName(unreadable[0]), section.title) })
+      : tr('attention.cantCheckMany', "Can't check {count} doors, locks, or alarms", { count: unreadable.length }) });
+  }
+  if (lights.length > 0) {
+    parts.push({ text: lights.length === 1
+      ? tr('dashboard.oneLight', '1 light on')
+      : tr('dashboard.manyLightsOn', '{count} lights on', { count: lights.length }) });
+  }
+  if (silent.length > 0) {
+    parts.push({ text: tr('dashboard.notResponding', '{count} not responding', { count: silent.length }) });
+  }
+  if (open.length > 0) {
+    parts.push({ color: t.accent.amber.text, text: open.length === 1
+      ? tr('dashboard.oneOpen', '{name} open', { name: nameInRoom(friendlyName(open[0]), section.title) })
+      : tr('dashboard.manyOpen', '{count} open', { count: open.length }) });
+  }
+  if (sectionStats(section.entities).presence) {
+    parts.push({ color: t.accent.green.text, text: tr('dashboard.presence', 'Motion') });
+  }
+  return parts.length > 0 ? parts : [{ text: tr('dashboard.allQuiet', 'All quiet') }];
+}
+
+/** A whole room as one tile. The body opens its devices; the light button
+ *  does its own job without opening anything. */
+function RoomTile({ section, onLightsOff, onOpen }: {
+  section: DashboardSection; onLightsOff?: ViewProps['onLightsOff']; onOpen: () => void;
+}) {
+  const u = useScale();
+  const t = useTheme();
+  const stats = sectionStats(section.entities);
+  const lights = lightsOn(section.entities);
+  const line = useRoomLine(section);
+  const danger = roomAttention(section).notices.some((n) => n.danger);
+  const surface = t.cardTone[danger ? 'alert' : lights.length > 0 ? 'on' : 'default'];
+  return (
+    <div onClick={onOpen} role="button" aria-label={section.title ?? undefined} style={{
+      ...surface, border: `1px solid ${surface.borderColor}`, borderRadius: u(14),
+      minHeight: u(84), boxSizing: 'border-box', padding: `${u(12)}px ${u(14)}px`,
+      display: 'flex', alignItems: 'center', gap: u(10), minWidth: 0, cursor: 'pointer',
+    }}>
+      <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: u(4) }}>
+        <span style={{
+          fontSize: u(16), fontWeight: 600, letterSpacing: '-0.01em', color: t.fg(),
+          overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+        }}>{section.title}</span>
+        <span style={{ fontSize: u(12), lineHeight: 1.35, color: t.fg(0.65) }}>
+          {line.map((p, i) => (
+            <React.Fragment key={p.text}>
+              {i > 0 && ' · '}<span style={{ color: p.color }}>{p.text}</span>
+            </React.Fragment>
+          ))}
+        </span>
+      </span>
+      {(stats.temperature || stats.humidity) && (
+        <span style={{ textAlign: 'right', flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
+          {stats.temperature && (
+            <span style={{ display: 'block', fontSize: u(20), fontWeight: 600, color: t.fg() }}>
+              {formatDegrees(Number(stats.temperature.state), stats.temperature)}°
+            </span>
+          )}
+          {stats.humidity && (
+            <span style={{ display: 'block', fontSize: u(11), color: t.fg(0.55) }}>
+              {Math.round(Number(stats.humidity.state))}%
+            </span>
+          )}
+        </span>
+      )}
+      {onLightsOff && lights.length > 0 && (
+        <RoomLightsOff lights={lights} toTurnOff={lightsToTurnOff(section.entities)} onLightsOff={onLightsOff} hideCount />
+      )}
+    </div>
+  );
+}
+
+/** The room's devices, over the board. It opens even with controls off: the
+ *  tile replaced those devices, so this is the only place to see them. */
+function RoomSheet({ section, onClose, ...props }: ViewProps & {
+  section: DashboardSection; onClose: () => void;
+}) {
+  const u = useScale();
+  return (
+    <SheetFrame title={section.title ?? ''} maxWidth={640} onClose={onClose}
+      stateLine={useRoomLine(section).map((p) => p.text).join(' · ')}>
+      {() => (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: u(8), alignContent: 'start' }}>
+          {tilesOf(section, props.config).map((s) => (
+            <Tile key={s.entity_id} state={s} name={nameInRoom(friendlyName(s), section.title)} {...props} />
+          ))}
+        </div>
+      )}
+    </SheetFrame>
+  );
+}
+
 // ── Tiles ───────────────────────────────────────────────────────────────────
 
-function Tile({ state, config, onCommand, onOpenDetail, history, lookFor }: ViewProps & { state: HAStateObject }) {
+function Tile({ state, name, config, onCommand, onOpenDetail, history, lookFor }: ViewProps & {
+  state: HAStateObject;
+  /** What to call it under its room's heading. */
+  name: string;
+}) {
   const look = lookFor?.(state);
   const series = history?.[state.entity_id];
   if (entityDomain(state.entity_id) === 'climate' && state.state !== 'unavailable') {
-    return <ClimateTile state={state} look={look} onCommand={onCommand} onOpenDetail={onOpenDetail} />;
+    return <ClimateTile state={state} name={name} look={look} haUrl={config.haUrl} onCommand={onCommand} onOpenDetail={onOpenDetail} />;
   }
   if (series && isHistoryEligible(state)) {
-    return <HeroTile state={state} series={series} look={look} />;
+    return <HeroTile state={state} name={name} series={series} look={look} haUrl={config.haUrl} />;
   }
   return (
-    <EntityTile state={state} look={look} onCommand={onCommand} onOpenDetail={onOpenDetail}
+    <EntityTile state={state} name={name} look={look} onCommand={onCommand} onOpenDetail={onOpenDetail}
       controls={onCommand != null} haUrl={config.haUrl} />
   );
 }
@@ -251,8 +514,8 @@ function toneSurface(t: Theme, tone: TileTone, look?: ResolvedLook) {
   return look?.tone ? t.ruleTone[look.tone] : t.cardTone[tone];
 }
 
-function TileShell({ state, tone, look, wide, stacked, onClick, pressProps, children, after, shellRef }: {
-  state: HAStateObject; tone: TileTone; look?: ResolvedLook; wide?: boolean;
+function TileShell({ state, tone, look, haUrl, wide, stacked, onClick, pressProps, children, after, shellRef }: {
+  state: HAStateObject; tone: TileTone; look?: ResolvedLook; haUrl: string; wide?: boolean;
   /** Icon and text on the first row, `after` on its own row below (the
    *  climate stepper). Otherwise everything sits on one row. */
   stacked?: boolean;
@@ -264,12 +527,17 @@ function TileShell({ state, tone, look, wide, stacked, onClick, pressProps, chil
   const t = useTheme();
   const surface = toneSurface(t, tone, look);
   const accent = lookAccent(look, t);
-  const iconColor = accent ?? (
+  // A person's tile already ends in their photo.
+  const picture = useEntityIconPicture(
+    state, look, haUrl, entityDomain(state.entity_id) !== 'person');
+  const iconColor = lookIconAccent(look, t) ?? (
     tone === 'on' ? t.accent.amber.base
       : tone === 'active' ? t.accent.blue.base
         : tone === 'alert' ? t.accent.red.base
           : t.fg(0.75));
-  const icon = look?.icon !== null && (
+  const icon = look?.icon !== null && (picture.url !== null ? (
+    <EntityPicture state={state} url={picture.url} size={u(30)} onError={picture.onError} />
+  ) : (
     <span style={{
       width: u(30), height: u(30), borderRadius: 99, flexShrink: 0,
       background: accent ? withAlpha(accent, 0.2)
@@ -278,7 +546,7 @@ function TileShell({ state, tone, look, wide, stacked, onClick, pressProps, chil
     }}>
       <Icon name={look?.icon ?? iconFor(state)} size={u(16)} />
     </span>
-  );
+  ));
   return (
     <div
       ref={shellRef}
@@ -420,8 +688,8 @@ function chain(
   return out as React.DOMAttributes<HTMLDivElement>;
 }
 
-function EntityTile({ state, look, onCommand, onOpenDetail, controls, haUrl }: {
-  state: HAStateObject; look?: ResolvedLook; onCommand?: CardCommand;
+function EntityTile({ state, name, look, onCommand, onOpenDetail, controls, haUrl }: {
+  state: HAStateObject; name: string; look?: ResolvedLook; onCommand?: CardCommand;
   onOpenDetail?: (s: HAStateObject) => void; controls: boolean; haUrl: string;
 }) {
   const u = useScale();
@@ -452,7 +720,7 @@ function EntityTile({ state, look, onCommand, onOpenDetail, controls, haUrl }: {
   const pressProps = press.pressProps || dragEnabled
     ? chain(press.pressProps, dragEnabled ? drag.handlers : {}) : undefined;
   return (
-    <TileShell state={state} tone={tone} look={look} shellRef={drag.ref}
+    <TileShell state={state} tone={tone} look={look} haUrl={haUrl} shellRef={drag.ref}
         onClick={press.onClick} pressProps={pressProps}
         wide={entityDomain(state.entity_id) === 'media_player'}
         after={<>
@@ -477,7 +745,7 @@ function EntityTile({ state, look, onCommand, onOpenDetail, controls, haUrl }: {
             </span>
           )}
         </>}>
-        <TileText name={friendlyName(state)} color={lineColor}
+        <TileText name={name} color={lineColor}
           line={press.holding ? tr('buttons.keepHolding', 'Keep holding…') : line} />
     </TileShell>
   );
@@ -486,8 +754,8 @@ function EntityTile({ state, look, onCommand, onOpenDetail, controls, haUrl }: {
 /** Thermostat: name and what it is doing, with a −/+ stepper for the
  *  setpoint. Taps accumulate and land as one service call, the way the
  *  climate sheet does it. The body opens the sheet. */
-function ClimateTile({ state, look, onCommand, onOpenDetail }: {
-  state: HAStateObject; look?: ResolvedLook; onCommand?: CardCommand;
+function ClimateTile({ state, name, look, haUrl, onCommand, onOpenDetail }: {
+  state: HAStateObject; name: string; look?: ResolvedLook; haUrl: string; onCommand?: CardCommand;
   onOpenDetail?: (s: HAStateObject) => void;
 }) {
   const u = useScale();
@@ -517,7 +785,7 @@ function ClimateTile({ state, look, onCommand, onOpenDetail }: {
   );
 
   return (
-    <TileShell state={state} tone={tone} look={look} wide stacked onClick={open} after={<>
+    <TileShell state={state} tone={tone} look={look} haUrl={haUrl} wide stacked onClick={open} after={<>
       {model?.kind === 'single' && (
         <div style={{
           display: 'flex', alignItems: 'center', justifyContent: 'space-between',
@@ -541,7 +809,7 @@ function ClimateTile({ state, look, onCommand, onOpenDetail }: {
         </div>
       )}
     </>}>
-      <TileText name={friendlyName(state)} line={look?.label ?? tileStateLine(state, onCommand != null)}
+      <TileText name={name} line={look?.label ?? tileStateLine(state, onCommand != null)}
         color={lookAccent(look, t) ?? (tone === 'active' ? t.accent.blue.text : undefined)} />
     </TileShell>
   );
@@ -571,7 +839,9 @@ function SparkBackdrop({ series, color }: { series: HistorySeries; color: string
 
 /** A measurement with its day behind it: label, big number, the 24h curve
  *  along the bottom, and the day's range. */
-function HeroTile({ state, series, look }: { state: HAStateObject; series: HistorySeries; look?: ResolvedLook }) {
+function HeroTile({ state, name, series, look, haUrl }: {
+  state: HAStateObject; name: string; series: HistorySeries; look?: ResolvedLook; haUrl: string;
+}) {
   const u = useScale();
   const t = useTheme();
   const color = lookAccent(look, t) ?? t.accent.orange.base;
@@ -585,10 +855,9 @@ function HeroTile({ state, series, look }: { state: HAStateObject; series: Histo
     }}>
       <SparkBackdrop series={series} color={color} />
       <span style={{ display: 'flex', alignItems: 'center', gap: u(6), fontSize: u(11), color: t.fg(0.6), minWidth: 0 }}>
-        {look?.icon !== null && (
-          <Icon name={look?.icon ?? iconFor(state)} size={u(14)} style={{ color, flexShrink: 0 }} />
-        )}
-        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{friendlyName(state)}</span>
+        <EntityIcon state={state} look={look} haUrl={haUrl} size={u(14)}
+          color={lookIconAccent(look, t) ?? color} />
+        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</span>
       </span>
       <span style={{
         fontSize: u(30), fontWeight: 600, letterSpacing: '-0.03em', lineHeight: 1.05,

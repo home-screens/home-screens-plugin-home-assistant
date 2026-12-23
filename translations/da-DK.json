@@ -12,7 +12,14 @@
     "daysAgo": "for {count} d siden",
     "minutes": "{count} min",
     "hours": "{count} t",
-    "days": "{count} d"
+    "days": "{count} d",
+    "inMinutes": "om {count} min",
+    "todayAt": "I dag {time}",
+    "tomorrowAt": "I morgen {time}",
+    "yesterdayAt": "I går {time}",
+    "today": "I dag",
+    "tomorrow": "I morgen",
+    "yesterday": "I går"
   },
   "status": {
     "connecting": "Forbinder…",
@@ -33,7 +40,8 @@
     "power": "Forbrug",
     "dashboard": "Dashboard",
     "energyFlow": "Energi",
-    "timeline": "Hjemme i dag"
+    "timeline": "Hjemme i dag",
+    "homeStatus": "Hjemmets status"
   },
   "empty": {
     "connect": "Forbind Home Assistant i denne widgets indstillinger for at komme i gang.",
@@ -219,8 +227,10 @@
     "clear": "Intet",
     "batteryLow": "Lavt",
     "batteryNormal": "Normalt",
-    "online": "Online",
-    "offline": "Offline",
+    "connected": "Forbundet",
+    "disconnected": "Afbrudt",
+    "charging": "Oplader",
+    "notCharging": "Oplader ikke",
     "plugged": "Tilsluttet",
     "unplugged": "Frakoblet",
     "problem": "Problem",
@@ -274,7 +284,18 @@
     "raise": "Højere",
     "lower": "Lavere",
     "todayRange": "I dag {range}",
-    "tapToRun": "Tryk for at køre"
+    "tapToRun": "Tryk for at køre",
+    "oneOpen": "{name} er åben",
+    "manyOpen": "{count} åbne",
+    "oneLightOn": "{name} er tændt",
+    "manyLightsOn": "{count} lamper tændt",
+    "oneBatteryLow": "1 batteri er lavt",
+    "manyBatteriesLow": "{count} batterier er lave",
+    "holdToTurnOff": "Hold for at slukke",
+    "lightsOff": "Sluk lyset",
+    "oneLight": "1 lampe tændt",
+    "allQuiet": "Alt er roligt",
+    "notResponding": "{count} svarer ikke"
   },
   "timeline": {
     "activeNow": "aktiv nu",
@@ -364,5 +385,14 @@
       "neutral": "Neutral",
       "daylight": "Dagslys"
     }
+  },
+  "attention": {
+    "allGood": "Alt ser godt ud",
+    "oneThing": "1 ting at tjekke",
+    "manyThings": "{count} ting at tjekke",
+    "cantCheck": "Kan ikke tjekke huset lige nu",
+    "cantCheckOne": "Kan ikke tjekke {name}",
+    "cantCheckMany": "Kan ikke tjekke {count} døre, låse eller alarmer",
+    "nothingToWatch": "Intet at holde øje med endnu. Døre, låse, røg- og vandalarmer og batterier i Home Assistant dukker selv op her."
   }
 }

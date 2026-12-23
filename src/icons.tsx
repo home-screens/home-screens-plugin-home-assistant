@@ -16,7 +16,7 @@ export type IconName =
   | 'blinds' | 'curtains' | 'camera' | 'fan' | 'shield' | 'plug'
   | 'palette' | 'robot' | 'dot'
   | 'moon' | 'megaphone' | 'play' | 'hidden'
-  | 'pin' | 'calendar' | 'timer' | 'list' | 'text' | 'download' | 'warning';
+  | 'pin' | 'calendar' | 'timer' | 'list' | 'text' | 'download' | 'warning' | 'check';
 
 /** A Home Assistant icon saved on a look rule: its canonical `mdi:` name
  *  and the SVG path data that draws it. */
@@ -46,11 +46,13 @@ const stroke: React.SVGProps<SVGSVGElement> = {
 };
 
 const GLYPHS: Record<IconName, React.ReactNode> = {
+  check: (<path d="M5 12.5l4.5 4.5L19 7.5" />),
   lightbulb: (<><path d="M9 21h6" /><path d="M10 17h4" /><path d="M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z" /></>),
   power: (<><path d="M12 2v10" /><path d="M5.5 6.5a7 7 0 1 0 13 0" /></>),
   thermometer: (<><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z" /></>),
   droplet: (<><path d="M12 2l7 12a7 7 0 1 1-14 0L12 2z" /></>),
-  gauge: (<><circle cx="12" cy="12" r="10" /><path d="M12 7v5l3 2" /></>),
+  // A dial with its base open: a full circle with a hand in it is a clock.
+  gauge: (<><path d="M12 14l4-4" /><path d="M3.34 19a10 10 0 1 1 17.32 0" /></>),
   sun: (<><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M5 5l1.5 1.5M17.5 17.5L19 19M2 12h2M20 12h2M5 19l1.5-1.5M17.5 6.5L19 5" /></>),
   cloud: (<><path d="M17.5 19a4.5 4.5 0 1 0 0-9h-.5a6 6 0 1 0-11 2H5a3 3 0 0 0 0 6h12.5z" /></>),
   wind: (<><path d="M9.59 4.59A2 2 0 1 1 11 8H2" /><path d="M12.59 19.41A2 2 0 1 0 14 16H2" /><path d="M17.73 7.73A2.5 2.5 0 1 1 19.5 12H2" /></>),
@@ -209,6 +211,8 @@ function sensorIcon(dc?: string): IconName {
     case 'apparent_power': case 'reactive_power': return 'bolt';
     case 'battery': return 'battery';
     case 'signal_strength': case 'data_rate': return 'signal';
+    case 'timestamp': return 'timer';
+    case 'date': return 'calendar';
     case 'gas': case 'water': case 'volume': case 'volume_flow_rate': return 'water';
     default: return 'gauge';
   }

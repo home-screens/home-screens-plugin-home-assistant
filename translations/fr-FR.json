@@ -12,7 +12,14 @@
     "daysAgo": "il y a {count} j",
     "minutes": "{count} min",
     "hours": "{count} h",
-    "days": "{count} j"
+    "days": "{count} j",
+    "inMinutes": "dans {count} min",
+    "todayAt": "Aujourd'hui {time}",
+    "tomorrowAt": "Demain {time}",
+    "yesterdayAt": "Hier {time}",
+    "today": "Aujourd'hui",
+    "tomorrow": "Demain",
+    "yesterday": "Hier"
   },
   "status": {
     "connecting": "Connexion…",
@@ -33,7 +40,8 @@
     "power": "Consommation",
     "dashboard": "Tableau de bord",
     "energyFlow": "Énergie",
-    "timeline": "Aujourd’hui à la maison"
+    "timeline": "Aujourd’hui à la maison",
+    "homeStatus": "État de la maison"
   },
   "empty": {
     "connect": "Connecte Home Assistant dans les réglages de ce widget pour commencer.",
@@ -219,8 +227,10 @@
     "clear": "Aucune alerte",
     "batteryLow": "Faible",
     "batteryNormal": "Normale",
-    "online": "En ligne",
-    "offline": "Hors ligne",
+    "connected": "Connecté",
+    "disconnected": "Déconnecté",
+    "charging": "En charge",
+    "notCharging": "Pas en charge",
     "plugged": "Branché",
     "unplugged": "Débranché",
     "problem": "Problème",
@@ -274,7 +284,18 @@
     "raise": "Augmenter",
     "lower": "Baisser",
     "todayRange": "Aujourd’hui {range}",
-    "tapToRun": "Touchez pour lancer"
+    "tapToRun": "Touchez pour lancer",
+    "oneOpen": "Ouvert : {name}",
+    "manyOpen": "{count} ouverts",
+    "oneLightOn": "Allumé : {name}",
+    "manyLightsOn": "{count} lumières allumées",
+    "oneBatteryLow": "1 batterie faible",
+    "manyBatteriesLow": "{count} batteries faibles",
+    "holdToTurnOff": "Maintenir pour éteindre",
+    "lightsOff": "Éteindre les lumières",
+    "oneLight": "1 lumière allumée",
+    "allQuiet": "Tout est calme",
+    "notResponding": "{count} sans réponse"
   },
   "timeline": {
     "activeNow": "actif maintenant",
@@ -364,5 +385,14 @@
       "neutral": "Neutre",
       "daylight": "Lumière du jour"
     }
+  },
+  "attention": {
+    "allGood": "Tout va bien",
+    "oneThing": "1 chose à vérifier",
+    "manyThings": "{count} choses à vérifier",
+    "cantCheck": "Impossible de vérifier la maison pour le moment",
+    "cantCheckOne": "Impossible de vérifier {name}",
+    "cantCheckMany": "Impossible de vérifier {count} portes, serrures ou alarmes",
+    "nothingToWatch": "Rien à surveiller pour l'instant. Les portes, serrures, alarmes de fumée et de fuite et batteries de Home Assistant apparaissent ici toutes seules."
   }
 }

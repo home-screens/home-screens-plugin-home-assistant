@@ -33,6 +33,7 @@ const MATRIX: Record<HAView, {
   cameras:        { controls: false, colors: false, compact: false, history: false, names: false },
   buttons:        { controls: true,  colors: false, compact: true,  history: false, names: false },
   alerts:         { controls: false, colors: false, compact: true,  history: false, names: false },
+  'home-status':  { controls: false, colors: false, compact: true,  history: false, names: false },
   batteries:      { controls: false, colors: false, compact: true,  history: false, names: false },
   power:          { controls: false, colors: false, compact: false, history: false, names: false },
   'energy-flow':  { controls: false, colors: false, compact: false, history: false, names: false },
