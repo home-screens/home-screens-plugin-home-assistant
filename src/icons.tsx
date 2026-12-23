@@ -1,7 +1,7 @@
 // Inline SVG icons. Domain + device_class map to a small Lucide-derived
-// built-in set via iconFor(). A look rule can also carry any Home Assistant
-// icon: its `mdi:` name plus the path data the editor saved with it, so the
-// display draws it without ever loading the icon catalog (mdi-catalog.ts).
+// built-in set via iconFor(). Home Assistant's own icons come two ways: saved
+// on a look rule, name and path data together, or by the name an entity
+// carries, looked up in the icon catalog (mdi-catalog.ts, EntityIcon.tsx).
 // Both kinds use currentColor and need no icon font.
 
 import React from 'react';
@@ -18,14 +18,14 @@ export type IconName =
   | 'moon' | 'megaphone' | 'play' | 'hidden'
   | 'pin' | 'calendar' | 'timer' | 'list' | 'text' | 'download' | 'warning' | 'check';
 
-/** A Home Assistant icon saved on a look rule: its canonical `mdi:` name
- *  and the SVG path data that draws it. */
+/** A Home Assistant icon: its canonical `mdi:` name and the SVG path data
+ *  that draws it. */
 export interface MdiIcon {
   ref: string;
   path: string;
 }
 
-/** What <Icon> draws: a built-in glyph or a saved Home Assistant icon. */
+/** What <Icon> draws: a built-in glyph or a Home Assistant icon. */
 export type IconRef = IconName | MdiIcon;
 
 interface IconProps {
@@ -117,7 +117,7 @@ export function mdiExportName(ref: string): string {
 const SVG_PATH = /^[MmLlHhVvCcSsQqTtAaZz0-9.,\s+-]+$/;
 const MAX_PATH_LENGTH = 16_000;
 
-function isSvgPath(path: unknown): path is string {
+export function isSvgPath(path: unknown): path is string {
   return typeof path === 'string' && path.length > 0
     && path.length <= MAX_PATH_LENGTH && SVG_PATH.test(path);
 }
@@ -156,7 +156,15 @@ export function Icon({ name, size = 18, className, style }: IconProps) {
   );
 }
 
-/** Map an HA entity to the best icon. Domain-first, device_class refines.
+/** The icon name Home Assistant sends with an entity, if it is one the
+ *  catalog can hold. Other icon sets (`hue:`, `phu:`) live only in the Home
+ *  Assistant they were added to. */
+export function sentIconRef(s: HAStateObject): string | undefined {
+  const icon = s.attributes.icon;
+  return typeof icon === 'string' && /^\s*mdi:/i.test(icon) ? canonicalMdiRef(icon) : undefined;
+}
+
+/** Our own icon for an HA entity. Domain-first, device_class refines.
  *  A domain or class nobody has listed gets the neutral dot. */
 export function iconFor(s: HAStateObject): IconName {
   const domain = entityDomain(s.entity_id);

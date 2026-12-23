@@ -9,6 +9,7 @@ import { EmptyState, type ViewProps } from './views';
 import { Chip } from './cards';
 import { useElementSize } from './hooks';
 import { Icon, iconFor } from './icons';
+import { EntityGlyph } from './EntityIcon';
 import { friendlyName, formatClock } from './utils';
 import { hostTimezone } from './settings';
 import { fetchTimeline } from './api';
@@ -234,7 +235,7 @@ function LaneChart({ lanes, data, liveById, startMs, endMs, timeZone, width }: {
                 display: 'flex', alignItems: 'center', gap: u(8), minWidth: 0,
                 height: laneHeight, fontSize: u(12), fontWeight: 500, color: t.fg(),
               }}>
-                <Icon name={iconFor(s)} size={u(14)} style={{ color: t.fg(0.6), flexShrink: 0 }} />
+                <EntityGlyph state={s} size={u(14)} style={{ color: t.fg(0.6), flexShrink: 0 }} />
                 <span style={{
                   minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
                   flex: '0 1 auto',
@@ -314,6 +315,8 @@ function Feed({ events, byId, timeZone, columns }: {
           // A thing switching off reads quieter than one switching on.
           const lit = isActiveTimelineState(ev.entityId, ev.state);
           const chipColor = lit ? tone.base : t.fg(0.5);
+          // Ours, not Home Assistant's: the name it sends is for the state now,
+          // which would put a closed garage beside "opened".
           const iconState = s.entity_id.startsWith('lock.') ? { ...s, state: ev.state } : s;
           return (
             <div key={`${ev.entityId}:${ev.at}`} style={{

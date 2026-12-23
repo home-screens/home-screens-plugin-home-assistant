@@ -19,7 +19,7 @@ A plugin for [Home Screens](https://homescreens.dev) — the open-source smart d
 - **Power.** What the house is pulling right now, big enough to read from the doorway, with the day's shape drawn behind it and the day's low, average, and high underneath.
 - **Trends.** Turn on **24-hour history** to draw a sparkline with the day's range on sensor cards that measure things (temperature, power, CO₂...). The single-entity view draws that day full-width behind the number instead.
 - **Entity pictures.** When an integration gives an entity its own picture, like the bins on a waste collection calendar, it shows in place of the icon.
-- **Home Assistant icons.** Look rules take any Home Assistant icon by its `mdi:` name. The editor looks the name up and saves the icon with the rule, so displays never download an icon font or icon catalog.
+- **Home Assistant icons.** When Home Assistant sends an icon with an entity, like one you picked yourself, it shows here too. Many built-in integrations don't send one, and those keep this plugin's icons. Want a different one? Look rules take any Home Assistant icon by its `mdi:` name. To use only this plugin's icons, turn off **Home Assistant icons** in the module's display settings.
 - **Tiny.** ~70 KB gzipped. A shared display cache means N modules on one screen make one `/api/states` call per tick.
 
 Going the other direction — controlling your displays *from* Home Assistant, including by voice through Assist ("show the calendar", "tell everyone dinner is ready") — is covered by the [Voice Control guide](https://homescreens.dev/docs/voice-control). Its house-modes pattern pairs with this plugin: modules show or hide based on a mode you set by voice.
@@ -163,10 +163,10 @@ Home Assistant's own state vocabulary is deliberately not translated — `format
 ```
 npm install
 npm run build
-# → dist/bundle.js, dist/mdi.json, dist/mdi-icons-LICENSE.txt
+# → dist/bundle.js, dist/mdi/*.json, dist/mdi-icons-LICENSE.txt
 ```
 
-`dist/mdi.json` is Home Assistant's full icon catalog. The editor fetches it from the host's plugin asset route when someone types an icon name into a look rule; the display bundle never includes or loads it. Ship all of `dist/` in the release tarball.
+`dist/mdi/` is Home Assistant's full icon catalog, cut into small files in name order. The bundle carries an index of them, and the display and editor fetch only the files they need from the host's plugin asset route. Displays on Home Screens before 1.16 with a password set can't read that route, so they keep the plugin's own icons. Ship all of `dist/` in the release tarball.
 
 ## Scale harness
 

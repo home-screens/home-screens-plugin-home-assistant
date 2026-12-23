@@ -12,7 +12,7 @@ import ReactDOM from 'react-dom';
 import type { PluginConfigSectionProps } from './hs-plugin';
 import type { HAStateObject, HAHome, HAPluginConfig, HAView } from './types';
 import {
-  entityDomain, CONTROL_VIEWS, ENTITY_VIEWS, COMPACT_VIEWS, HISTORY_VIEWS, FULL_SCREEN_VIEWS,
+  entityDomain, CONTROL_VIEWS, ENTITY_VIEWS, HA_ICON_VIEWS, COMPACT_VIEWS, HISTORY_VIEWS, FULL_SCREEN_VIEWS,
   NAME_VIEWS, headerShown } from './types';
 import {
   VIEW_ENTITIES, acceptsAnything, unusedEntityIds,
@@ -21,7 +21,8 @@ import { testConnection, fetchStates, fetchHome, ConnectionResult } from './api'
 import { fetchSecretStatus, saveHaToken } from './secrets';
 import { friendlyName, entityStateSummary, isAlertState } from './utils';
 import { settingsHaUrl, saveSettingsHaUrl } from './settings';
-import { Icon, iconFor } from './icons';
+import { Icon } from './icons';
+import { EntityGlyph, HaIconsContext } from './EntityIcon';
 import {
   INPUT, Select, HINT, secondaryBtn, SectionTitle, Field,
   SettingRow, SettingsGrid,
@@ -114,7 +115,7 @@ const CONTROLS_OFF_NOTE = 'Shows information only, touch does nothing.';
  */
 function displaySettings(config: HAPluginConfig): Array<{
   key: 'showHeader' | 'showControls' | 'compactMode' | 'fastUpdates'
-    | 'showHistory' | 'autoTones' | 'heroColumn' | 'showRowDividers'
+    | 'showHistory' | 'autoTones' | 'haIcons' | 'heroColumn' | 'showRowDividers'
     | 'showStatusDots' | 'showNames' | 'roomTiles'
     | 'statusOpenings' | 'statusBatteries' | 'statusProblems';
   label: string;
@@ -259,6 +260,15 @@ function displaySettings(config: HAPluginConfig): Array<{
       // here would wrap the line, which costs the block a whole row.
       desc: 'Tints what is worth noticing.',
       checked: config.autoTones !== false,
+    });
+  }
+  if (HA_ICON_VIEWS.has(view)) {
+    rows.push({
+      key: 'haIcons' as const,
+      label: 'Home Assistant icons',
+      short: 'HA icons',
+      desc: 'Uses them for devices that send one.',
+      checked: config.haIcons !== false,
     });
   }
   return rows;
@@ -1309,7 +1319,9 @@ function ConfigModal({
     </div>
   );
 
-  return ReactDOM.createPortal(modal, document.body);
+  return ReactDOM.createPortal(
+    <HaIconsContext.Provider value={config.haIcons !== false}>{modal}</HaIconsContext.Provider>,
+    document.body);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1707,7 +1719,7 @@ function EntityRow({ state, picked, single, unused, onToggle }: {
           </svg>
         ))}
       </div>
-      <Icon name={iconFor(state)} size={16} style={{
+      <EntityGlyph state={state} size={16} style={{
         color: picked ? '#93c5fd' : 'rgba(255,255,255,0.5)', flexShrink: 0,
       }} />
       <span style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'baseline', gap: 10 }}>

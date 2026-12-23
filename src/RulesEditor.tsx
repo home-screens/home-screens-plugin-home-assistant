@@ -13,7 +13,8 @@
 import React from 'react';
 import type { HAStateObject, HAAlertRule, HALookRule, HARuleOperator, HAButtonTone } from './types';
 import { Icon, iconFor, isIconName, ruleIcon, type IconName } from './icons';
-import { lookupMdiIcon, useMdiCatalog } from './mdi-catalog';
+import { EntityGlyph } from './EntityIcon';
+import { useTypedMdiIcon } from './mdi-catalog';
 import { friendlyName, formatValue, possibleRawStates } from './utils';
 import { TONE_ORDER } from './buttons';
 import { RULE_OPERATORS, OPERATOR_LABELS, isNumericOperator } from './rules';
@@ -174,7 +175,8 @@ export function LookRulesEditor({ rules, onChange, states, connected }: {
             <RowShell
               key={rule.id}
               list={list} index={i} id={rule.id}
-              chipIcon={icon !== undefined ? icon : entityState ? iconFor(entityState) : 'palette'}
+              chipIcon={icon !== undefined ? icon
+                : entityState ? <EntityGlyph state={entityState} size={15} /> : 'palette'}
               chipTone={tone}
               title={entityState ? friendlyName(entityState) : rule.entityId || 'New rule'}
               subtitle={lookSummary(rule, entityState)}
@@ -289,31 +291,35 @@ function iconSwatchStyle(selected: boolean, border: 'dashed' | 'solid'): React.C
  *  Assistant icon, so `fan` is Home Assistant's fan and never the built-in
  *  glyph of the same name. The rule changes only once the name resolves, and
  *  then it saves the icon's path with it, so the display draws the icon
- *  without the catalog. Picking from the strip above clears the field. */
+ *  without looking it up. Picking from the strip above clears the field. */
 function MdiIconField({ rule, onChange }: {
   rule: HALookRule; onChange: (updates: Partial<HALookRule>) => void;
 }) {
-  const catalog = useMdiCatalog();
   const saved = ruleIcon(rule.icon, rule.iconPath);
   const savedRef = saved !== null && typeof saved === 'object' ? saved.ref : '';
   const [draft, setDraft] = React.useState(savedRef);
   React.useEffect(() => { setDraft(savedRef); }, [savedRef]);
 
-  const typed = draft.trim() !== '' && draft !== savedRef;
-  const found = catalog.status === 'ready' && draft.trim() !== ''
-    ? lookupMdiIcon(catalog.catalog, draft)
-    : undefined;
-  const notFound = catalog.status === 'ready' && draft.trim() !== '' && !found;
+  const lookup = useTypedMdiIcon(draft);
+  const notFound = lookup.status === 'missing';
+  // Enter can come before the name's file does. The rule still changes when
+  // it arrives, unless the text was edited again first.
+  const [waiting, setWaiting] = React.useState<string | null>(null);
 
   function commit() {
+    setWaiting(null);
     if (draft.trim() === '') {
       if (savedRef) onChange({ icon: undefined, iconPath: undefined });
-      return;
+    } else if (lookup.status === 'found') {
+      setDraft(lookup.icon.ref);
+      if (lookup.icon.ref !== savedRef) onChange({ icon: lookup.icon.ref, iconPath: lookup.icon.path });
+    } else if (lookup.status === 'loading') {
+      setWaiting(draft);
     }
-    if (!found) return;
-    setDraft(found.ref);
-    if (found.ref !== savedRef) onChange({ icon: found.ref, iconPath: found.path });
   }
+  React.useEffect(() => {
+    if (waiting !== null && waiting === draft && lookup.status === 'found') commit();
+  });
 
   return (
     <>
@@ -337,7 +343,7 @@ function MdiIconField({ rule, onChange }: {
           We couldn&apos;t find an icon with that name.
         </span>
       )}
-      {catalog.status === 'error' && typed && (
+      {lookup.status === 'error' && draft !== savedRef && (
         <span style={{ fontSize: 11, color: '#fca5a5' }}>
           Icon names can&apos;t be checked right now. Close this window and try again.
         </span>

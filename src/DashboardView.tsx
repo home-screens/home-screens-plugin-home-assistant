@@ -19,7 +19,7 @@ import {
   alarmStateLabel, friendlyName, formatValue, formatHistoryRange, formatMeasurement, weatherLabel, formatClock,
 } from './utils';
 import { Icon, iconFor, type IconName } from './icons';
-import { EntityIcon, EntityPicture, useEntityIconPicture } from './EntityIcon';
+import { EntityGlyph, EntityIcon, EntityPicture, useEntityIconPicture } from './EntityIcon';
 import { lookAccent, lookIconAccent, type ResolvedLook } from './rules';
 import { safeEntityPicture, pictureBackground } from './artwork';
 import { sparkPaths, isHistoryEligible, type HistorySeries } from './history';
@@ -544,7 +544,7 @@ function TileShell({ state, tone, look, haUrl, wide, stacked, onClick, pressProp
         : tone === 'on' ? withAlpha(t.accent.amber.base, 0.22) : t.fg(0.07),
       display: 'flex', alignItems: 'center', justifyContent: 'center', color: iconColor,
     }}>
-      <Icon name={look?.icon ?? iconFor(state)} size={u(16)} />
+      <EntityGlyph state={state} look={look} size={u(16)} />
     </span>
   ));
   return (
@@ -1042,7 +1042,7 @@ function SceneRow({ scenes, onCommand, lookFor }: {
               minWidth: 0,
             }}>
             {look?.icon !== null && (
-              <Icon name={look?.icon ?? iconFor(s)} size={u(18)} style={{ color: accent }} />
+              <EntityGlyph state={s} look={look} size={u(18)} style={{ color: accent }} />
             )}
             {/* The label stands in for the scene's name here, so "show no
                 value text" ('') keeps the name: a scene button must say what

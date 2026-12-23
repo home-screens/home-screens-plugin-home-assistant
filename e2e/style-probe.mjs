@@ -5,11 +5,9 @@
 //
 //   npm run build && node e2e/style-probe.mjs
 
-import { pathToFileURL } from 'node:url';
-import path from 'node:path';
 import { chromium } from './playwright.mjs';
+import { serveHarness } from './serve.mjs';
 
-const HARNESS = pathToFileURL(path.resolve('e2e/harness.html')).href;
 
 // The host's DEFAULT_MODULE_STYLE merged with this plugin's manifest
 // defaultStyle — what an actual placed module carries.
@@ -51,6 +49,7 @@ const MOCK_NOW = Date.parse('2026-07-26T10:30:00Z');
 
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 900, height: 800 } });
+const HARNESS = await serveHarness(page, 'harness.html');
 await page.addInitScript((now) => {
   const RealDate = Date;
   Date = class extends RealDate {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   ALL_VIEWS, CONTROL_VIEWS, ENTITY_VIEWS, COMPACT_VIEWS, HISTORY_VIEWS,
-  NAME_VIEWS, FULL_SCREEN_VIEWS, headerShown,
+  HA_ICON_VIEWS, NAME_VIEWS, FULL_SCREEN_VIEWS, headerShown,
 } from './types';
 import type { HAView } from './types';
 
@@ -52,6 +52,7 @@ describe('view capabilities', () => {
     expect(COMPACT_VIEWS.has(view)).toBe(want.compact);
     expect(HISTORY_VIEWS.has(view)).toBe(want.history);
     expect(NAME_VIEWS.has(view)).toBe(want.names);
+    expect(HA_ICON_VIEWS.has(view)).toBe(want.colors || view === 'power' || view === 'timeline');
   });
 
   // Show header and Fast updates are the two that are not view-specific:

@@ -14,22 +14,22 @@
 // --hero turns on the dashboard's at-a-glance column;
 // --pictures swaps in entities with their own pictures, batteries at each
 // color, and a price;
+// --sent-icons swaps in entities that carry an icon name of their own;
 // --moments swaps in the dates and times;
 // --auto picks nothing, so the dashboard fills itself from the areas;
 // --history turns on the 24-hour charts, which are the only markup that draws
 // its own colors and so the part --light most needs to reach; --shot writes
 // e2e/.tmp/<name>-<fontSize>.png for each case.
 
-import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import { readFileSync } from 'node:fs';
 import { chromium } from './playwright.mjs';
+import { serveHarness } from './serve.mjs';
 
 const view = process.argv[2] && !process.argv[2].startsWith('--') ? process.argv[2] : 'card-grid';
 const shotIdx = process.argv.indexOf('--shot');
 const shotName = shotIdx > -1 ? process.argv[shotIdx + 1] : null;
 
-const HARNESS = pathToFileURL(path.resolve('e2e/harness.html')).href;
 
 const localeIdx = process.argv.indexOf('--locale');
 const localeTag = localeIdx > -1 ? process.argv[localeIdx + 1] : null;
@@ -96,6 +96,11 @@ const PICTURE_ENTITIES = [
   'sensor.door_sensor_battery', 'sensor.power_price', 'device_tracker.family_car',
 ];
 
+const SENT_ICON_ENTITIES = [
+  'sensor.compost', 'sensor.tablet_battery', 'switch.coffee', 'sensor.old_icon', 'light.hue_bulb',
+  'sensor.garden_waste', 'sensor.outdoor_temp', 'lock.front_door',
+];
+
 const MOMENT_ENTITIES = ['sensor.washer_done', 'sensor.next_alarm', 'sensor.last_restart', 'sensor.bin_day'];
 
 const CONFIG = {
@@ -103,6 +108,7 @@ const CONFIG = {
   haUrl: 'http://ha.test:8123',
   entities: process.argv.includes('--icons') ? ICON_ENTITIES
     : process.argv.includes('--pictures') ? PICTURE_ENTITIES
+      : process.argv.includes('--sent-icons') ? SENT_ICON_ENTITIES
       : process.argv.includes('--moments') ? MOMENT_ENTITIES
         : process.argv.includes('--auto') ? []
           : ENTITIES[view] ?? ENTITIES.default,
@@ -206,6 +212,7 @@ async function measure(page, kase) {
 
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1400, height: 1200 }, deviceScaleFactor: 1 });
+const HARNESS = await serveHarness(page, 'harness.html');
 
 // Freeze the clock. Cards render "17h ago" off Date.now(), so without this a
 // baseline captured before an hour rolls over and one captured after it

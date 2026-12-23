@@ -2,7 +2,8 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HAPluginConfig, HAStateObject } from './types';
-import { entityIconPicture } from './EntityIcon';
+import { EntityIcon, entityIconPicture, HaIconsContext } from './EntityIcon';
+import { mdiCatalog } from './mdi-catalog';
 import { makeLookResolver } from './rules';
 import { CardGridView, EntityCardView, EntityRowView, StatusBoardView } from './views';
 import { DashboardView } from './DashboardView';
@@ -91,5 +92,38 @@ describe('battery icon colors', () => {
 
   it('switches off with automatic colors', () => {
     expect(makeLookResolver([], false)).toBeUndefined();
+  });
+});
+
+describe('icons Home Assistant names', () => {
+  const LEAF = { ref: 'mdi:leaf', path: 'M7 7z' };
+  const row = entity('sensor.compost', '9', { icon: 'mdi:leaf' });
+  const draw = (state: HAStateObject, on = true, look?: object) => renderToStaticMarkup(
+    <HaIconsContext.Provider value={on}>
+      <EntityIcon state={state} look={look} haUrl={HA} size={20} />
+    </HaIconsContext.Provider>);
+  beforeEach(() => {
+    vi.spyOn(mdiCatalog, 'peek').mockImplementation((ref) => (ref === LEAF.ref ? LEAF : undefined));
+  });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('draws it once it is here, and ours until then', () => {
+    expect(draw(row)).toContain(LEAF.path);
+    const ours = draw(entity('sensor.compost', '9'));
+    expect(draw(entity('sensor.compost', '9', { icon: 'mdi:not-here-yet' }))).toBe(ours);
+    expect(draw(entity('sensor.compost', '9', { icon: 'hue:bulb' }))).toBe(ours);
+    expect(draw(row, false)).toBe(ours);
+  });
+
+  it('gives way to a look rule and to a picture', () => {
+    expect(draw(row, true, { icon: 'bolt' })).not.toContain(LEAF.path);
+    expect(draw(row, true, { icon: null })).toBe('');
+    expect(draw(entity('sensor.compost', '9', { icon: 'mdi:leaf', entity_picture: '/a.svg' }))).toContain('<img');
+  });
+
+  it('reaches every view that shows entities', () => {
+    for (const View of [StatusBoardView, CardGridView, EntityCardView, EntityRowView, DashboardView]) {
+      expect(renderToStaticMarkup(<View states={[row]} config={{ ...config, entities: [row.entity_id] }} />)).toContain(LEAF.path);
+    }
   });
 });

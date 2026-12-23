@@ -1,21 +1,41 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 import * as mdi from '@mdi/js';
 
-/** Home Assistant's icon catalog, written next to the bundle rather than
- *  into it: dist/mdi.json maps every @mdi/js export name to its path data,
- *  and the icon set's license ships beside it. Only the editor fetches the
- *  catalog (src/mdi-catalog.ts); a look rule saves the path it picked, so the
- *  display bundle never carries or loads the catalog. */
+/** Icons per file. Small enough that a wall showing twenty different icons
+ *  reads about 300 KB, large enough that a battery's levels share a file. */
+const ICONS_PER_FILE = 60;
+
+const icons = Object.entries(mdi)
+  .filter(([name, path]) => name.startsWith('mdi') && typeof path === 'string')
+  .sort(([a], [b]) => (a < b ? -1 : 1));
+
+const iconFiles = Array.from(
+  { length: Math.ceil(icons.length / ICONS_PER_FILE) },
+  (_, i) => icons.slice(i * ICONS_PER_FILE, (i + 1) * ICONS_PER_FILE),
+);
+
+/** Home Assistant's icon catalog, written next to the bundle rather than into
+ *  it: dist/mdi/<n>.json maps @mdi/js export names to path data in name order,
+ *  and the bundle carries only the name each file starts with
+ *  (src/mdi-catalog.ts). The icon set's license ships beside them. */
 function mdiCatalog(): Plugin {
+  const id = 'virtual:mdi-index';
+  const sources = iconFiles.map((file) => JSON.stringify(Object.fromEntries(file)));
+  const version = createHash('sha256').update(sources.join('\n')).digest('hex').slice(0, 10);
   return {
     name: 'mdi-catalog',
+    resolveId: (source) => (source === id ? `\0${id}` : undefined),
+    load: (resolved) => (resolved === `\0${id}`
+      ? `export const ICON_FILE_STARTS = ${JSON.stringify(iconFiles.map((file) => file[0][0]))};
+export const ICON_FILES_VERSION = ${JSON.stringify(version)};`
+      : undefined),
     generateBundle() {
-      const catalog = Object.fromEntries(
-        Object.entries(mdi).filter(([name, path]) => name.startsWith('mdi') && typeof path === 'string'),
-      );
-      this.emitFile({ type: 'asset', fileName: 'mdi.json', source: JSON.stringify(catalog) });
+      sources.forEach((source, i) => {
+        this.emitFile({ type: 'asset', fileName: `mdi/${i}.json`, source });
+      });
       this.emitFile({
         type: 'asset',
         fileName: 'mdi-icons-LICENSE.txt',

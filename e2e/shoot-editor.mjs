@@ -7,10 +7,9 @@
 //
 // Writes e2e/.tmp/editor-<view>.png. With no arguments it walks every view.
 
-import { pathToFileURL } from 'node:url';
-import path from 'node:path';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { chromium } from './playwright.mjs';
+import { serveHarness } from './serve.mjs';
 
 // Read from ALL_VIEWS rather than restating it. A hardcoded list would
 // silently skip a newly added view, which is the one thing this audit exists
@@ -29,7 +28,6 @@ function allViews() {
 const ALL = allViews();
 const views = process.argv.slice(2).length ? process.argv.slice(2) : ALL;
 
-const HARNESS = pathToFileURL(path.resolve('e2e/editor-harness.html')).href;
 mkdirSync('e2e/.tmp', { recursive: true });
 
 const browser = await chromium.launch();
@@ -37,6 +35,7 @@ const page = await browser.newPage({
   viewport: { width: 1100, height: 900 },
   deviceScaleFactor: 2,
 });
+const HARNESS = await serveHarness(page, 'editor-harness.html');
 page.on('console', (m) => { if (m.type() === 'error') console.log('  console:', m.text()); });
 page.on('pageerror', (e) => console.log('  pageerror:', e.message));
 

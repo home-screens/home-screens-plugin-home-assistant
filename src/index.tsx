@@ -14,6 +14,7 @@
 import React from 'react';
 import type { PluginComponentProps, ModuleStyle } from './hs-plugin';
 import type { HAStateObject, HAHome, HAPluginConfig, HAView, HAButtonRow } from './types';
+import { HaIconsContext } from './EntityIcon';
 import { ALL_VIEWS, headerShown } from './types';
 import { fetchStates, fetchHome, fetchHistory, invokeService } from './api';
 import { normalizeButtons, buildServicePayload } from './buttons';
@@ -78,7 +79,7 @@ export default function HomeAssistantPlugin({ config: rawConfig, style }: Plugin
       rawConfig.refreshInterval, rawConfig.showHeader, rawConfig.showNames,
       rawConfig.showRowDividers, rawConfig.showStatusDots, rawConfig.columns,
       rawConfig.showControls, rawConfig.compactMode, rawConfig.fastUpdates,
-      rawConfig.showHistory, rawConfig.autoTones, rawConfig.heroColumn, rawConfig.roomTiles,
+      rawConfig.showHistory, rawConfig.autoTones, rawConfig.haIcons, rawConfig.heroColumn, rawConfig.roomTiles,
       rawConfig.statusOpenings, rawConfig.statusBatteries, rawConfig.statusProblems,
       settingsUrl, entitiesKey, buttonsKey, alertsKey, lookRulesKey, statusIgnoreKey,
     ],
@@ -480,17 +481,19 @@ export default function HomeAssistantPlugin({ config: rawConfig, style }: Plugin
   );
 
   return (
-    <RootFrame style={style} chromeless={config.view === 'alerts'}>
-      {/* The alerts view is invisible while idle — chrome would betray it. */}
-      {config.showHeader && config.view !== 'alerts' && (
-        <Header config={config} error={error}
-          loaded={states != null || config.view === 'buttons'} />
-      )}
-      {renderBody({ config, visibleStates, summary, home, homeFailed, rawStates: states, error, onCommand, onLightsOff, onOpenDetail, onInvokeButton, history, historyEnabled, lookFor })}
-      {detailState && (
-        <DetailSheet state={detailState} onCommand={onCommand} onClose={closeDetail} />
-      )}
-    </RootFrame>
+    <HaIconsContext.Provider value={config.haIcons}>
+      <RootFrame style={style} chromeless={config.view === 'alerts'}>
+        {/* The alerts view is invisible while idle — chrome would betray it. */}
+        {config.showHeader && config.view !== 'alerts' && (
+          <Header config={config} error={error}
+            loaded={states != null || config.view === 'buttons'} />
+        )}
+        {renderBody({ config, visibleStates, summary, home, homeFailed, rawStates: states, error, onCommand, onLightsOff, onOpenDetail, onInvokeButton, history, historyEnabled, lookFor })}
+        {detailState && (
+          <DetailSheet state={detailState} onCommand={onCommand} onClose={closeDetail} />
+        )}
+      </RootFrame>
+    </HaIconsContext.Provider>
   );
 }
 
@@ -554,6 +557,7 @@ function normalizeConfig(raw: Record<string, unknown>): HAPluginConfig {
     alerts: normalizeAlerts(raw.alerts),
     lookRules: normalizeLookRules(raw.lookRules),
     autoTones: raw.autoTones !== false,
+    haIcons: raw.haIcons !== false,
     heroColumn: raw.heroColumn === true,
     roomTiles: raw.roomTiles === true,
     statusOpenings: raw.statusOpenings !== false,

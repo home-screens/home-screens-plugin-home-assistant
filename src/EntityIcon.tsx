@@ -1,10 +1,12 @@
 // The small picture that stands for an entity: a look rule's icon, else the
-// picture Home Assistant has for it, else the icon its domain and class earn.
+// picture Home Assistant has for it, else the icon Home Assistant names, else
+// the icon its domain and class earn.
 
 import React from 'react';
 import type { HAStateObject } from './types';
 import { entityDomain } from './types';
-import { Icon, iconFor } from './icons';
+import { Icon, iconFor, sentIconRef, type IconRef } from './icons';
+import { useMdiIcon } from './mdi-catalog';
 import { safeEntityPicture } from './artwork';
 import type { ResolvedLook } from './rules';
 import { useScale } from './scale';
@@ -42,6 +44,27 @@ export function useEntityIconPicture(
     return () => clearTimeout(id);
   }, [failed]);
   return { url: url === failed ? null : url, onError: () => setFailed(url) };
+}
+
+/** The `haIcons` switch, set once around everything a module draws. */
+export const HaIconsContext = React.createContext(true);
+
+/** The icon to draw for an entity. Ours stands in until Home Assistant's
+ *  arrives, and for good when there is none, so nothing waits or moves. A
+ *  look rule that hides the icon is the caller's to honor. */
+export function useEntityIconRef(state: HAStateObject | undefined, look?: ResolvedLook): IconRef | undefined {
+  const enabled = React.useContext(HaIconsContext);
+  const sent = useMdiIcon(
+    enabled && state && look?.icon === undefined ? sentIconRef(state) : undefined);
+  return look?.icon ?? sent ?? (state && iconFor(state));
+}
+
+/** An entity's icon where a picture has no place. */
+export function EntityGlyph({ state, look, size, style }: {
+  state: HAStateObject; look?: ResolvedLook; size: number; style?: React.CSSProperties;
+}) {
+  const icon = useEntityIconRef(state, look);
+  return <Icon name={icon ?? 'dot'} size={size} style={style} />;
 }
 
 export function EntityPicture({ state, url, size, onError, style }: {
@@ -84,5 +107,5 @@ export function EntityIcon({ state, look, haUrl, size, color, picture = true }: 
         onError={shown.onError} style={{ margin: (size - pictureSize) / 2 }} />
     );
   }
-  return <Icon name={look?.icon ?? iconFor(state)} size={size} style={{ color, flexShrink: 0 }} />;
+  return <EntityGlyph state={state} look={look} size={size} style={{ color, flexShrink: 0 }} />;
 }

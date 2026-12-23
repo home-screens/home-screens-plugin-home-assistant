@@ -64,6 +64,13 @@
     // Integrations that ship their own pictures. The broken one must fall back
     // to its icon; measure.mjs answers for the images. `--pictures` draws them.
     state('sensor.garden_waste', '16', { friendly_name: 'Garden Waste', unit_of_measurement: 'days', icon: 'mdi:leaf', entity_picture: '/waste/img/garden.svg' }),
+    // Icon names the way Home Assistant sends them: one it draws, one that
+    // follows the level, one that does not exist, and one from another set.
+    state('sensor.compost', '9', { friendly_name: 'Compost', unit_of_measurement: 'days', icon: 'mdi:leaf' }),
+    state('sensor.tablet_battery', '30', { friendly_name: 'Tablet Battery', unit_of_measurement: '%', device_class: 'battery', icon: 'mdi:battery-30' }),
+    state('switch.coffee', 'on', { friendly_name: 'Coffee Maker', icon: 'mdi:coffee-maker' }),
+    state('sensor.old_icon', '5', { friendly_name: 'Old Icon', icon: 'mdi:no-such-icon' }),
+    state('light.hue_bulb', 'on', { friendly_name: 'Hue Bulb', icon: 'hue:bulb-classic' }),
     state('sensor.broken_picture', '22', { friendly_name: 'Broken Picture', unit_of_measurement: 'days', entity_picture: '/waste/img/missing.svg' }),
     state('sensor.car_battery', '40', { friendly_name: 'Car Battery', unit_of_measurement: '%', device_class: 'battery' }),
     state('sensor.power_price', '2.978', { friendly_name: 'Power Price', unit_of_measurement: 'DKK/kWh' }),

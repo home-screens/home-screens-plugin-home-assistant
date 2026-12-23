@@ -414,7 +414,8 @@ export function RowShell<T extends { id: string }>({
   list: RowListState<T>;
   index: number;
   id: string;
-  chipIcon: IconRef | null;
+  /** An icon, a drawn one, or null for an empty chip. */
+  chipIcon: IconRef | React.ReactElement | null;
   chipTone: HAButtonTone;
   title: string;
   subtitle: string;
@@ -452,7 +453,8 @@ export function RowShell<T extends { id: string }>({
           display: 'flex', alignItems: 'center', justifyContent: 'center',
           background: tone.chipBg, color: tone.accent,
         }}>
-          {chipIcon !== null && <Icon name={chipIcon} size={15} />}
+          {React.isValidElement(chipIcon) ? chipIcon
+            : chipIcon !== null && <Icon name={chipIcon as IconRef} size={15} />}
         </span>
         <span style={{ minWidth: 0, flex: 1 }}>
           <span style={{

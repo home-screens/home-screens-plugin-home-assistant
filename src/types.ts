@@ -163,6 +163,12 @@ export const ENTITY_VIEWS: ReadonlySet<HAView> = new Set<HAView>([
   'card-grid', 'status-board', 'room', 'dashboard', 'entity-card', 'entity-row',
 ]);
 
+/** Views that draw an entity's icon through EntityIcon.tsx, and so read
+ *  `haIcons`: the entity views, Power's hero, and Timeline's row names. */
+export const HA_ICON_VIEWS: ReadonlySet<HAView> = new Set<HAView>([
+  ...ENTITY_VIEWS, 'power', 'timeline',
+]);
+
 /** Views that print each entity's name next to its value, and so read
  *  `showNames`: CardHeader in cards.tsx (card-grid and room), StatusRow,
  *  EntityCardView and EntityRowView in views.tsx. Dashboard draws its own
@@ -307,6 +313,8 @@ export interface HAPluginConfig {
    *  somebody home green) without configuring a rule for each one. On by
    *  default; look rules always win over it. */
   autoTones: boolean;
+  /** Draw the icon Home Assistant names for an entity, where it names one. */
+  haIcons: boolean;
   /** Dashboard view: an at-a-glance column (weather, people, power, scenes)
    *  on the left of the rooms. Off by default; ignored by every other view. */
   heroColumn: boolean;
