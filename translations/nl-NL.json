@@ -24,6 +24,7 @@
   "status": {
     "connecting": "Verbinden…",
     "connected": "Verbonden",
+    "tokenMissing": "Voeg je toegangstoken voor Home Assistant toe in de instellingen van deze widget.",
     "cantReach": "Home Assistant niet bereikbaar: {error}"
   },
   "view": {

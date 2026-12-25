@@ -16,7 +16,7 @@ import type { PluginComponentProps, ModuleStyle } from './hs-plugin';
 import type { HAStateObject, HAHome, HAPluginConfig, HAView, HAButtonRow } from './types';
 import { HaIconsContext } from './EntityIcon';
 import { ALL_VIEWS, headerShown } from './types';
-import { fetchStates, fetchHome, fetchHistory, invokeService } from './api';
+import { fetchFailureText, fetchStates, fetchHome, fetchHistory, invokeService } from './api';
 import { normalizeButtons, buildServicePayload } from './buttons';
 import { normalizeAlerts, normalizeLookRules, makeLookResolver, type ResolvedLook } from './rules';
 import { ButtonsView } from './ButtonsView';
@@ -171,7 +171,7 @@ export default function HomeAssistantPlugin({ config: rawConfig, style }: Plugin
           setError(null);
         }
       } catch (e) {
-        if (!cancelled) setError(e instanceof Error ? e.message : 'Fetch failed');
+        if (!cancelled) setError(fetchFailureText(e));
       } finally {
         inflight = false;
       }
@@ -747,7 +747,7 @@ function renderBody(args: {
     return <AlertsView config={config} states={rawStates} />;
   }
   if (rawStates == null && error) {
-    return <EmptyState message={tr('status.cantReach', "Couldn't reach Home Assistant: {error}", { error })} />;
+    return <EmptyState message={error} />;
   }
   if (rawStates == null) {
     return <EmptyState message={tr('status.connecting', 'Connecting…')} />;

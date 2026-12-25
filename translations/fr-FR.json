@@ -24,6 +24,7 @@
   "status": {
     "connecting": "Connexion…",
     "connected": "Connecté",
+    "tokenMissing": "Ajoute ton jeton d'accès Home Assistant dans les réglages de ce widget.",
     "cantReach": "Home Assistant injoignable : {error}"
   },
   "view": {

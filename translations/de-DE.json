@@ -24,6 +24,7 @@
   "status": {
     "connecting": "Verbinde…",
     "connected": "Verbunden",
+    "tokenMissing": "Füge dein Home-Assistant-Zugriffstoken in den Einstellungen dieses Widgets hinzu.",
     "cantReach": "Home Assistant nicht erreichbar: {error}"
   },
   "view": {

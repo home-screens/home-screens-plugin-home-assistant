@@ -29,7 +29,7 @@ import type { StateProviderProps } from './hs-plugin';
 import type { ProviderHealthStatus } from './hs-sdk';
 import type { HAStateObject } from './types';
 import { tr } from './i18n';
-import { fetchStates } from './api';
+import { fetchStates, TokenMissingError } from './api';
 import {
   getFastPollValues, resetFastPollBaseline, subscribeFastPoll, type RefUpdate,
 } from './fast-poll';
@@ -375,14 +375,14 @@ export function StateProvider({ demandedKeys, settings }: StateProviderProps) {
           clear(ref);
           readoptRef.current.add(ref);
         }
-      } catch {
+      } catch (e) {
         // Transient failure — demanded keys simply stay at their last
         // published value (or unknown); the next tick retries. Report the
         // outage to the host inspector (unless we were torn down mid-flight).
         if (!cancelled) {
           reportHealth({
             ok: false,
-            message: tr('provider.cantReach', "Can't reach Home Assistant"),
+            message: e instanceof TokenMissingError ? e.message : tr('provider.cantReach', "Can't reach Home Assistant"),
             at: Date.now(),
           });
         }

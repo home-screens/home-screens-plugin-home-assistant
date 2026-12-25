@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fetchEntityRefs, fetchHome, fetchHistory, fetchTimeline, PLUGIN_ID } from './api';
+import {
+  fetchEntityRefs, fetchFailureText, fetchHome, fetchHistory, fetchStates, fetchTimeline, testConnection, PLUGIN_ID,
+} from './api';
 import { HISTORY_TTL_MS } from './history';
 import { TIMELINE_TTL_MS } from './timeline';
 
@@ -221,5 +223,32 @@ describe('fetchHome', () => {
   it('rejects anything that is not that shape', async () => {
     pluginFetch.mockResolvedValue(new Response('[]'));
     await expect(fetchHome('http://ha:8123')).rejects.toThrow('unexpected shape');
+  });
+});
+
+describe('a token that is not saved', () => {
+  const refusal = (body: string) => new Response(body, { status: 409 });
+  const missing = () => refusal(JSON.stringify({ error: 'secret_missing', key: 'ha_token', message: 'x' }));
+  const textFor = () => fetchStates('http://ha:8123', 0).then(() => 'no error', fetchFailureText);
+
+  it('asks for the token instead of saying Home Assistant cannot be reached', async () => {
+    pluginFetch.mockResolvedValue(missing());
+    expect(await textFor()).toBe("Add your Home Assistant access token in this widget's settings.");
+  });
+
+  it('says the same when the connection is tested', async () => {
+    pluginFetch.mockImplementation(async () => missing());
+    expect(await testConnection('http://ha:8123')).toEqual({
+      ok: false, error: "Add your Home Assistant access token in this widget's settings.",
+    });
+  });
+
+  it('still names any other failure', async () => {
+    pluginFetch.mockResolvedValue(refusal('{"error":"other"}'));
+    expect(await textFor()).toBe("Couldn't reach Home Assistant: Failed to fetch states: 409");
+    pluginFetch.mockResolvedValue(refusal('not json'));
+    expect(await textFor()).toBe("Couldn't reach Home Assistant: Failed to fetch states: 409");
+    pluginFetch.mockRejectedValue(new Error('network down'));
+    expect(await textFor()).toBe("Couldn't reach Home Assistant: network down");
   });
 });

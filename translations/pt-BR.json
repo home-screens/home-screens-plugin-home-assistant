@@ -24,6 +24,7 @@
   "status": {
     "connecting": "Conectando…",
     "connected": "Conectado",
+    "tokenMissing": "Adicione seu token de acesso do Home Assistant nas configurações deste widget.",
     "cantReach": "Não foi possível acessar o Home Assistant: {error}"
   },
   "view": {

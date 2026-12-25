@@ -13,6 +13,7 @@ import {
   parseTimelineResponse, timelineWindow, TIMELINE_TTL_MS, type TimelineData,
 } from './timeline';
 import { parseForecastResponse } from './dashboard';
+import { tr } from './i18n';
 
 export const PLUGIN_ID = 'home-assistant';
 
@@ -23,6 +24,31 @@ const AUTH_HEADER = { Authorization: 'Bearer {{ha_token}}' };
  *  request would otherwise wedge a polling lane's inflight latch forever
  *  (fast-poll hub, StateProvider, and the widget poll all latch). */
 const FETCH_TIMEOUT_MS = 30_000;
+
+/** The hub refused a request because the access token was never saved, or did
+ *  not come back with a restored backup. Home Assistant itself was not asked,
+ *  so nothing may say it cannot be reached. The message is for the card. */
+export class TokenMissingError extends Error {
+  constructor() {
+    super(tr('status.tokenMissing', "Add your Home Assistant access token in this widget's settings."));
+    this.name = 'TokenMissingError';
+  }
+}
+
+/** What a card says when it has nothing to show because a fetch failed. */
+export function fetchFailureText(error: unknown): string {
+  if (error instanceof TokenMissingError) return error.message;
+  return tr('status.cantReach', "Couldn't reach Home Assistant: {error}", {
+    error: error instanceof Error ? error.message : 'Fetch failed',
+  });
+}
+
+/** The host answers 409 `secret_missing` for a key that is not saved. */
+async function isTokenMissing(res: Response): Promise<boolean> {
+  if (res.status !== 409) return false;
+  const body = (await res.clone().json().catch(() => null)) as { error?: unknown } | null;
+  return body?.error === 'secret_missing';
+}
 
 function normalizeUrl(haUrl: string): string {
   // Strip trailing slash so joins are predictable.
@@ -69,7 +95,9 @@ async function haFetch(
     );
   });
   try {
-    return await Promise.race([fetched, timeout]);
+    const res = await Promise.race([fetched, timeout]);
+    if (await isTokenMissing(res)) throw new TokenMissingError();
+    return res;
   } finally {
     clearTimeout(timer);
   }
