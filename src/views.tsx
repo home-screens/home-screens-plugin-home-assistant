@@ -1157,7 +1157,8 @@ export function CameraView({ states, config, preview }: ViewProps) {
 // rotates every few minutes; changing the `key` on the <img> forces a clean
 // reconnect when a new state arrives with a new token.
 //
-// Snapshot fallback: DIY camera entities sometimes don't expose
+// Snapshot fallback: also taken when the stream is accepted but shows no
+// picture within FIRST_FRAME_WAIT_MS. DIY camera entities sometimes don't expose
 // access_token. For those we reuse the original blob-fetch loop, routed
 // through our pluginFetch proxy with the bearer token server-side.
 function CameraTile({ state, haUrl, refreshMs, preview }: {
@@ -1183,11 +1184,30 @@ function CameraTile({ state, haUrl, refreshMs, preview }: {
     ? buildStreamUrl(haUrl, state.entity_id, token!)
     : null;
 
+  // HA can accept the stream and then never send a picture (it could not
+  // make one from the camera). That is no error to the <img>, so without
+  // this the tile would sit empty for good. naturalWidth is read rather than
+  // waiting on a load event: it is set by the first frame in every browser.
+  const streamRef = React.useRef<HTMLImageElement | null>(null);
+  React.useEffect(() => {
+    if (!useStream) return;
+    const id = setTimeout(() => {
+      const img = streamRef.current;
+      if (img && img.naturalWidth > 0) return;
+      // eslint-disable-next-line no-console
+      console.warn('[home-assistant plugin] no picture from the stream for',
+        state.entity_id, 'after', FIRST_FRAME_WAIT_MS, 'ms, falling back to snapshot polling.');
+      setImgFailed(true);
+    }, FIRST_FRAME_WAIT_MS);
+    return () => clearTimeout(id);
+  }, [useStream, token, state.entity_id]);
+
   return (
     <TileShell state={state}>
       {useStream ? (
         <img
           key={token}
+          ref={streamRef}
           src={streamSrc!}
           alt={friendlyName(state)}
           onError={() => {
@@ -1213,15 +1233,19 @@ function CameraTile({ state, haUrl, refreshMs, preview }: {
   );
 }
 
+/** How long a stream may take to show its first picture before the tile
+ *  goes to snapshot polling. A new access token gives the stream another go. */
+const FIRST_FRAME_WAIT_MS = 15_000;
+
 function buildStreamUrl(haUrl: string, entityId: string, token: string): string {
-  // interval=0.1 → HA emits one frame every 100ms (~10 FPS). For cameras
-  // that don't expose native MJPEG (UniFi Protect, most modern IP cams),
-  // HA synthesizes the stream from still snapshots at this cadence. Lower
-  // is smoother; too low (<0.05) just overruns HA's snapshot pipeline.
+  // No `interval` on purpose. Without it HA passes the camera's own MJPEG
+  // stream through where it has one, and builds one from stills at the
+  // camera's own pace where it does not. With it HA only ever builds from
+  // stills, and answers 400 to anything under half a second, which sent
+  // every tile to snapshot polling.
   const base = haUrl.replace(/\/+$/, '');
   return `${base}/api/camera_proxy_stream/${encodeURIComponent(entityId)}`
-    + `?token=${encodeURIComponent(token)}`
-    + `&interval=0.1`;
+    + `?token=${encodeURIComponent(token)}`;
 }
 
 function SnapshotImage({ state, haUrl, refreshMs, tokenMissing }: {
